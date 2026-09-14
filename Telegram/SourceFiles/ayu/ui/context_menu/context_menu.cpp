@@ -15,6 +15,10 @@
 #include "ayu/data/messages_storage.h"
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/features/forward/ayu_forward.h"
+#include "ayu/features/forward/bulk_forward.h"
+#include "ayu/features/members/member_tools.h"
+#include "ayu/features/sync/sync_hooks.h"
+#include "ayu/features/sync/sync_manager.h"
 #include "ayu/features/forward/ayu_forward_rich.h"
 #include "ayu/ui/context_menu/menu_item_subtext.h"
 #include "ayu/ui/message_history/history_section.h"
@@ -1001,6 +1005,164 @@ void AddCreateFilterAction(not_null<Ui::PopupMenu*> menu,
 			controller->show(Settings::RegexEditBox(&filter, {}, getDialogIdFromPeer(item->history()->peer), true));
 		},
 		&st::menuIconAddToFolder);
+}
+
+void AddForwardAllMessagesAction(PeerData *peerData,
+								 Data::Thread *thread,
+								 not_null<Window::SessionController*> sessionController,
+								 const Window::PeerMenuCallback &addCallback) {
+	if (!peerData) {
+		return;
+	}
+	const auto channel = peerData->asChannel();
+	if (!peerData->isChat() && !channel) {
+		return;
+	}
+	if (channel && !channel->amIn()) {
+		return;
+	}
+
+	const auto topic = peerData->isForum() && thread
+		? thread->asTopic()
+		: nullptr;
+	const auto topicRootId = topic ? topic->rootId() : MsgId(0);
+	const auto label = topic
+		? u"Forward entire topic..."_q
+		: u"Forward all messages..."_q;
+
+	addCallback(
+		label,
+		[=] {
+			AyuBulkForward::ShowForwardAllBox(
+				sessionController,
+				peerData,
+				topicRootId);
+		},
+		&st::menuIconForward);
+}
+
+void AddDuplicateGroupAction(PeerData *peerData,
+							  not_null<Window::SessionController*> sessionController,
+							  const Window::PeerMenuCallback &addCallback) {
+	if (!peerData) {
+		return;
+	}
+	const auto channel = peerData->asChannel();
+	if (!channel || !channel->amIn()) {
+		return;
+	}
+
+	addCallback(
+		u"Duplicate group/channel..."_q,
+		[=] {
+			AyuBulkForward::ShowDuplicateGroupBox(
+				sessionController,
+				peerData);
+		},
+		&st::menuIconCopy);
+}
+
+void AddExportMembersAction(PeerData *peerData,
+							not_null<Window::SessionController*> sessionController,
+							const Window::PeerMenuCallback &addCallback) {
+	if (!peerData) {
+		return;
+	}
+	const auto channel = peerData->asChannel();
+	if (!channel || !channel->amIn()) {
+		return;
+	}
+
+	addCallback(
+		u"Export members to CSV..."_q,
+		[=] {
+			AyuMemberTools::ShowExportMembersBox(
+				sessionController,
+				peerData);
+		},
+		&st::menuIconExport);
+}
+
+void AddImportMembersAction(PeerData *peerData,
+							not_null<Window::SessionController*> sessionController,
+							const Window::PeerMenuCallback &addCallback) {
+	if (!peerData) {
+		return;
+	}
+	const auto channel = peerData->asChannel();
+	if (!channel || !channel->amIn()) {
+		return;
+	}
+
+	addCallback(
+		u"Add all members to my group..."_q,
+		[=] {
+			AyuMemberTools::ShowImportMembersBox(
+				sessionController,
+				peerData);
+		},
+		&st::menuIconInvite);
+}
+
+void AddSyncGroupAction(PeerData *peerData,
+						not_null<Window::SessionController*> sessionController,
+						const Window::PeerMenuCallback &addCallback) {
+	if (!peerData) {
+		return;
+	}
+	const auto channel = peerData->asChannel();
+	if (!channel || !channel->amIn()) {
+		return;
+	}
+
+	// Show different label if already synced.
+	const auto &mgr = AyuSync::SyncManager::Instance();
+	const auto label = mgr.isSynced(peerData->id)
+		? u"Manage sync group..."_q
+		: u"Add to sync group..."_q;
+
+	addCallback(
+		label,
+		[=] {
+			AyuSync::ShowManageSyncGroupBox(
+				sessionController,
+				peerData);
+		},
+		&st::menuIconLink);
+}
+
+void AddSyncNowAction(PeerData *peerData,
+					  not_null<Window::SessionController*> sessionController,
+					  const Window::PeerMenuCallback &addCallback) {
+	if (!peerData) return;
+	const auto &mgr = AyuSync::SyncManager::Instance();
+	if (!mgr.isSynced(peerData->id)) return;
+
+	addCallback(
+		u"Sync now..."_q,
+		[=] {
+			AyuSync::ShowSyncNowBox(
+				sessionController,
+				peerData);
+		},
+		&st::menuIconLink);
+}
+
+void AddVerifySyncAction(PeerData *peerData,
+						 not_null<Window::SessionController*> sessionController,
+						 const Window::PeerMenuCallback &addCallback) {
+	if (!peerData) return;
+	const auto &mgr = AyuSync::SyncManager::Instance();
+	if (!mgr.isSynced(peerData->id)) return;
+
+	addCallback(
+		u"Verify sync..."_q,
+		[=] {
+			AyuSync::ShowVerifySyncBox(
+				sessionController,
+				peerData);
+		},
+		&st::menuIconLink);
 }
 
 } // namespace AyuUi

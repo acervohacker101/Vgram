@@ -1866,6 +1866,13 @@ void Filler::fillContextMenuActions() {
 			addBlockUser();
 		}
 	}
+	AyuUi::AddForwardAllMessagesAction(_peer, _thread, _controller, _addAction);
+	AyuUi::AddDuplicateGroupAction(_peer, _controller, _addAction);
+	AyuUi::AddExportMembersAction(_peer, _controller, _addAction);
+	AyuUi::AddImportMembersAction(_peer, _controller, _addAction);
+	AyuUi::AddSyncGroupAction(_peer, _controller, _addAction);
+	AyuUi::AddSyncNowAction(_peer, _controller, _addAction);
+	AyuUi::AddVerifySyncAction(_peer, _controller, _addAction);
 	addClearHistory();
 	AyuUi::AddDeleteOwnMessagesAction(_peer, _topic, _controller, _addAction);
 	addDeleteChat();
@@ -1880,6 +1887,13 @@ void Filler::fillHistoryActions() {
 	addInfo();
 	AyuUi::AddJumpToBeginningAction(_peer, _thread, _controller, _addAction);
 	AyuUi::AddOpenChannelAction(_peer, _controller, _addAction);
+	AyuUi::AddForwardAllMessagesAction(_peer, _thread, _controller, _addAction);
+	AyuUi::AddDuplicateGroupAction(_peer, _controller, _addAction);
+	AyuUi::AddExportMembersAction(_peer, _controller, _addAction);
+	AyuUi::AddImportMembersAction(_peer, _controller, _addAction);
+	AyuUi::AddSyncGroupAction(_peer, _controller, _addAction);
+	AyuUi::AddSyncNowAction(_peer, _controller, _addAction);
+	AyuUi::AddVerifySyncAction(_peer, _controller, _addAction);
 	addViewAsTopics();
 	addManageChat();
 	addStoryArchive();
@@ -1935,6 +1949,7 @@ void Filler::fillRepliesActions() {
 	if (_topic) {
 		addInfo();
 		AyuUi::AddJumpToBeginningAction(_peer, _thread, _controller, _addAction);
+		AyuUi::AddForwardAllMessagesAction(_peer, _thread, _controller, _addAction);
 		addManageTopic();
 	}
 	addBoostChat();

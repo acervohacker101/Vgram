@@ -3833,16 +3833,26 @@ void ApiWrap::forwardMessages(
 
 	const auto fullAyuForward = AyuForward::isFullAyuForwardNeeded(draft.items.front());
 	if (fullAyuForward) {
+		auto callback = std::make_shared<FnMut<void()>>(
+			std::move(successCallback));
 		crl::async([=] {
 			AyuForward::forwardMessages(_session, action, false, draft);
+			if (*callback) {
+				crl::on_main([callback] { (*callback)(); });
+			}
 		});
 		return;
 	}
 
 	const auto ayuIntelligentForwardNeeded = AyuForward::isAyuForwardNeeded(draft.items);
 	if (ayuIntelligentForwardNeeded) {
+		auto callback = std::make_shared<FnMut<void()>>(
+			std::move(successCallback));
 		crl::async([=] {
 			AyuForward::intelligentForward(_session, action, draft);
+			if (*callback) {
+				crl::on_main([callback] { (*callback)(); });
+			}
 		});
 		return;
 	}

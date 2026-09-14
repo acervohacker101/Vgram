@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_updates.h"
 
+#include "ayu/features/sync/sync_hooks.h"
 #include "api/api_authorizations.h"
 #include "api/api_user_names.h"
 #include "api/api_chat_participants.h"
@@ -1426,11 +1427,54 @@ void Updates::applyUpdateNoPtsCheck(const MTPUpdate &update) {
 				MessageFlags(),
 				NewMessageType::Unread);
 		}
+		// AyuSync: detect self-sent messages (after item exists in data layer).
+		if (d.vmessage().type() == mtpc_message) {
+			const auto &data = d.vmessage().c_message();
+			if (data.is_out()) {
+				const auto peerId = peerFromMTP(data.vpeer_id());
+				const auto item = _session->data().message(
+					peerId, MsgId(data.vid().v));
+				if (item) {
+					AyuSync::OnSelfMessageSent(_session, item);
+				}
+			}
+		}
+		// AyuSync: detect topic creation in synced groups.
+		if (d.vmessage().type() == mtpc_messageService) {
+			const auto &svc = d.vmessage().c_messageService();
+			if (svc.is_out()
+					&& svc.vaction().type()
+						== mtpc_messageActionTopicCreate) {
+				const auto &act =
+					svc.vaction().c_messageActionTopicCreate();
+				const auto peerId = peerFromMTP(svc.vpeer_id());
+				AyuSync::OnTopicCreated(
+					_session,
+					peerId,
+					qs(act.vtitle()),
+					act.vicon_color().v,
+					act.vicon_emoji_id()
+						? act.vicon_emoji_id()->v
+						: uint64(0));
+			}
+		}
 	} break;
 
 	case mtpc_updateEditChannelMessage: {
 		auto &d = update.c_updateEditChannelMessage();
 		_session->data().updateEditedMessage(d.vmessage());
+		// AyuSync: detect edits of self-sent messages.
+		if (d.vmessage().type() == mtpc_message) {
+			const auto &data = d.vmessage().c_message();
+			if (data.is_out()) {
+				const auto peerId = peerFromMTP(data.vpeer_id());
+				const auto item = _session->data().message(
+					peerId, MsgId(data.vid().v));
+				if (item) {
+					AyuSync::OnMessageEdited(_session, item);
+				}
+			}
+		}
 	} break;
 
 	case mtpc_updatePinnedChannelMessages: {

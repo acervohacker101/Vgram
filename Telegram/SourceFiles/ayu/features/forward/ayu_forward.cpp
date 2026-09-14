@@ -27,6 +27,10 @@
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/text/text_utilities.h"
 
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+
 namespace AyuForward {
 
 std::unordered_map<PeerId, std::shared_ptr<ForwardState>> forwardStates;
@@ -507,6 +511,31 @@ void forwardMessages(
 		// "i" is incremented in prepareMedia
 	}
 	state->updateBottomBar(*session, &peer->id, ForwardState::State::Finished);
+
+	// Auto-cleanup: delete downloaded files after forward.
+	for (const auto &[doc, path] : documentPaths) {
+		if (!path.isEmpty() && QFile::exists(path)) {
+			QFile::remove(path);
+		}
+	}
+	// Also clean up photos from the save path.
+	const auto savePath = AyuSync::pathForSave(session);
+	if (!savePath.isEmpty()) {
+		QDir saveDir(savePath);
+		const auto files = saveDir.entryList(
+			QDir::Files | QDir::NoDotAndDotDot);
+		for (const auto &f : files) {
+			const auto fullPath = saveDir.filePath(f);
+			const auto info = QFileInfo(fullPath);
+			// Only delete files created in the last 10 minutes
+			// (to avoid deleting user's real downloads).
+			const auto age = info.lastModified().secsTo(
+				QDateTime::currentDateTime());
+			if (age >= 0 && age < 600) {
+				QFile::remove(fullPath);
+			}
+		}
+	}
 }
 
 } // namespace AyuForward

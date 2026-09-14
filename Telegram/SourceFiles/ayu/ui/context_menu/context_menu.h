@@ -53,4 +53,33 @@ void AddCreateFilterAction(not_null<Ui::PopupMenu*> menu,
 						   HistoryItem *item,
 						   const QString &selectedText);
 
+void AddForwardAllMessagesAction(PeerData *peerData,
+								 Data::Thread *thread,
+								 not_null<Window::SessionController*> sessionController,
+								 const Window::PeerMenuCallback &addCallback);
+
+void AddDuplicateGroupAction(PeerData *peerData,
+							  not_null<Window::SessionController*> sessionController,
+							  const Window::PeerMenuCallback &addCallback);
+
+void AddExportMembersAction(PeerData *peerData,
+							not_null<Window::SessionController*> sessionController,
+							const Window::PeerMenuCallback &addCallback);
+
+void AddImportMembersAction(PeerData *peerData,
+							not_null<Window::SessionController*> sessionController,
+							const Window::PeerMenuCallback &addCallback);
+
+void AddSyncGroupAction(PeerData *peerData,
+						not_null<Window::SessionController*> sessionController,
+						const Window::PeerMenuCallback &addCallback);
+
+void AddSyncNowAction(PeerData *peerData,
+					  not_null<Window::SessionController*> sessionController,
+					  const Window::PeerMenuCallback &addCallback);
+
+void AddVerifySyncAction(PeerData *peerData,
+						 not_null<Window::SessionController*> sessionController,
+						 const Window::PeerMenuCallback &addCallback);
+
 }

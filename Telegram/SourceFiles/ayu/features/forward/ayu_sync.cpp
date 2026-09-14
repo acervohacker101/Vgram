@@ -443,7 +443,7 @@ void forwardMessagesSync(not_null<Main::Session*> session,
 	});
 
 
-	latch->await(std::chrono::minutes(1));
+	latch->await(std::chrono::minutes(10));
 }
 
 void loadPhotoSync(
