@@ -64,7 +64,7 @@ constexpr auto kTopicsPageLimit = 100;
 constexpr auto kInterBatchDelayMs = 1500;
 
 // ============================================================
-// Clone logger — writes to Desktop/ayugram_clone.log
+// Clone logger — writes to Desktop/vgram_clone.log
 // ============================================================
 QMutex gLogMutex;
 QFile *gLogFile = nullptr;
@@ -75,7 +75,7 @@ void CloneLogOpen() {
 	if (gLogFile) return;
 	const auto desktop = QStandardPaths::writableLocation(
 		QStandardPaths::DesktopLocation);
-	gLogFile = new QFile(desktop + u"/ayugram_clone.log"_q);
+	gLogFile = new QFile(desktop + u"/vgram_clone.log"_q);
 	gLogFile->open(QIODevice::WriteOnly | QIODevice::Append
 		| QIODevice::Text);
 	gLogStream = new QTextStream(gLogFile);

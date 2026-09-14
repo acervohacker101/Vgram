@@ -1,8 +1,8 @@
-# AyuGram Custom Features - Development Status
+# Vgram Custom Features - Development Status
 
 **Data**: 2026-08-27
-**Base**: AyuGram Desktop (fork do Telegram Desktop)
-**Build**: `D:\TBuild\tdesktop\out\Debug\AyuGram.exe`
+**Base**: Vgram Desktop (fork do AyuGram Desktop, que é fork do Telegram Desktop)
+**Build**: `D:\TBuild\tdesktop\out\Debug\Vgram.exe`
 **Comando de build**:
 ```
 "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" --build D:\TBuild\tdesktop\out --config Debug --target Telegram
@@ -62,7 +62,7 @@ ShowDuplicateGroupBox (GenericBox - setup)
 ```
 
 ### Log de clonagem:
-- Arquivo: `Desktop/ayugram_clone.log`
+- Arquivo: `Desktop/vgram_clone.log`
 - Registra: cada batch carregado, cada forward (sucesso/falha), cada topico criado, verificacao final
 - Agora registra tambem: "Using AyuForward (peer noForwards)" e "Normal forward: N items" / "AyuForward: N restricted items"
 - Funcoes: `CloneLogOpen()`, `CloneLog()`, `CloneLogClose()`
@@ -132,7 +132,7 @@ ShowDuplicateGroupBox (GenericBox - setup)
    - Usa `findMappedMessage()` para achar mensagem correspondente
    - Edita via `MTPmessages_EditMessage` (11 parametros)
 7. **Notificacao ao enviar**: Toast "Synced group: N other group(s)" ao enviar mensagem num grupo sincronizado
-8. **Persistencia**: JSON em `%AppData%/ayugram_sync.json`
+8. **Persistencia**: JSON em `%AppData%/vgram_sync.json`
    - Sync groups, topic mappings, message mappings (LRU 10000/grupo), last synced IDs
 9. **Inicializacao**: `InstallSyncHooks` chamado em `main_session.cpp` carrega do disco ao reiniciar
 
@@ -241,7 +241,7 @@ AyuUi::AddVerifySyncAction(_peer, _controller, _addAction);
 
 ## 8. PERSISTENCIA DO SYNC
 
-### Arquivo de config: `%AppData%/ayugram_sync.json`
+### Arquivo de config: `%AppData%/vgram_sync.json`
 
 Estrutura JSON:
 ```json

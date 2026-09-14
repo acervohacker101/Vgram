@@ -357,7 +357,7 @@ void SyncManager::buildTopicMappings(
 QString SyncManager::configPath() const {
 	const auto appData = QStandardPaths::writableLocation(
 		QStandardPaths::AppDataLocation);
-	return appData + u"/ayugram_sync.json"_q;
+	return appData + u"/vgram_sync.json"_q;
 }
 
 void SyncManager::save() {

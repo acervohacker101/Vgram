@@ -391,8 +391,8 @@ MainMenu::MainMenu(
 	parentResized();
 
 	_telegram->setMarkedText(tr::link(
-		u"AyuGram Desktop"_q,
-		u"https://ayugram.one"_q));
+		u"Vgram Desktop"_q,
+		u"https://github.com/acervohacker101/Vgram"_q));
 	_telegram->setLinksTrusted();
 	_version->setMarkedText(
 		tr::link(
