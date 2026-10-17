@@ -39,7 +39,7 @@ get_filename_component(third_party_loc "Telegram/ThirdParty" REALPATH)
 get_filename_component(submodules_loc "Telegram" REALPATH)
 get_filename_component(cmake_helpers_loc "cmake" REALPATH)
 
-if (NOT DESKTOP_APP_USE_PACKAGED AND WIN32)
+if (NOT DESKTOP_APP_USE_PACKAGED AND WIN32 AND NOT Python3_EXECUTABLE)
     set(Python3_EXECUTABLE ${CMAKE_CURRENT_SOURCE_DIR}/../ThirdParty/python/Scripts/python)
 endif()
 

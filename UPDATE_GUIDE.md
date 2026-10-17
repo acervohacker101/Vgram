@@ -60,23 +60,56 @@ git push origin dev
 
 ## Arquivos com maior chance de conflito
 
-Estes são os arquivos que o Vgram modifica e que o AyuGram também pode atualizar:
+Estes são os arquivos do AyuGram que o Vgram modifica. Ao fazer merge, preste atenção especial neles:
 
-| Arquivo | Motivo |
-|---------|--------|
-| `Telegram/CMakeLists.txt` | Novos source files adicionados |
-| `Telegram/SourceFiles/apiwrap.cpp` | Callback de AyuForward |
-| `Telegram/SourceFiles/api/api_updates.cpp` | Hooks de sync |
-| `Telegram/SourceFiles/window/window_peer_menu.cpp` | Menu de contexto |
-| `Telegram/SourceFiles/main/main_session.cpp` | InstallSyncHooks |
+| Arquivo | Motivo da modificação no Vgram |
+|---------|-------------------------------|
+| `Telegram/CMakeLists.txt` | Source files das features Vgram adicionados |
+| `Telegram/SourceFiles/apiwrap.cpp` | Callback de AyuForward para clonagem (successCallback via crl::on_main) |
+| `Telegram/SourceFiles/api/api_updates.cpp` | Hooks de sync em updateNewChannelMessage e updateEditChannelMessage |
+| `Telegram/SourceFiles/window/window_peer_menu.cpp` | Ações de menu: export/import membros, sync group, sync now, verify sync |
+| `Telegram/SourceFiles/main/main_session.cpp` | `AyuSync::InstallSyncHooks(this)` no construtor |
+| `Telegram/SourceFiles/ayu/ui/context_menu/context_menu.h` | Declarações: AddSyncGroupAction, AddSyncNowAction, AddVerifySyncAction |
+| `Telegram/SourceFiles/ayu/ui/context_menu/context_menu.cpp` | Implementação das ações de sync e membros no menu |
+| `Telegram/SourceFiles/ayu/features/forward/ayu_forward.cpp/.h` | `forwardMessages` agora tenta `AyuCopy` (sem download); o corpo antigo virou `forwardMessagesLegacy` (baixa 1 mensagem/álbum, envia, apaga na hora) |
+| `Telegram/SourceFiles/ayu/features/forward/ayu_sync.cpp` | Timeouts aumentados (forward 10min, espera de envio 90min para arquivos grandes) |
+| `Telegram/SourceFiles/ayu/ui/settings/settings_other.cpp` | Backup/Restore de grupos e canais + seção "Vgram VPS worker" (`VgramVps::BuildSettingsSection`) |
+| `Telegram/SourceFiles/history/view/controls/history_view_draft_options.cpp` | Botão "Translate & Send..." no painel de forward (chama `AyuCopy`) |
+| `Telegram/SourceFiles/history/view/controls/history_view_draft_options.h` | Campo `topicRootId` em `EditDraftOptionsArgs` (tradução vai para o tópico certo) |
+| `Telegram/SourceFiles/history/view/controls/history_view_compose_controls.cpp` | Passa `.topicRootId` ao chamar `EditDraftOptions` |
 | `Telegram/Resources/langs/lang.strings` | Strings de localização |
+
+### Como resolver conflitos nesses arquivos
+
+- **CMakeLists.txt**: Aceite ambas as mudanças (as do AyuGram E as do Vgram). Os source files do Vgram são adições, não substituições.
+- **apiwrap.cpp**: O callback do Vgram fica dentro do fluxo de AyuForward. Mantenha a lógica do Vgram e integre mudanças do AyuGram ao redor.
+- **api_updates.cpp**: Os hooks do Vgram ficam APÓS `addNewMessage()`. Se o AyuGram mudar essa região, mantenha ambos.
+- **window_peer_menu.cpp**: As chamadas do Vgram são adições ao final de `fillContextActions()` e `fillHistoryActions()`. Geralmente basta manter ambas.
+- **main_session.cpp**: A linha `InstallSyncHooks` é uma adição no construtor. Raramente conflita.
+- **context_menu.h/cpp**: Arquivos do AyuGram que o Vgram estende. Mantenha as adições do Vgram.
+- **settings_other.cpp**: Arquivo do AyuGram onde o Vgram adiciona seção de backup/restore.
+- **history_view_draft_options.cpp/.h**: O Vgram adiciona o botão de tradução e o campo `topicRootId` no final da struct de args. Mantenha as adições.
+- **history_view_compose_controls.cpp**: Uma única linha `.topicRootId = topicRootId,` na chamada de `EditDraftOptions`. Mantenha.
 
 ## Arquivos exclusivos do Vgram (sem conflito)
 
-Estes arquivos são 100% novos e nunca entram em conflito:
+Estes arquivos são 100% criados pelo Vgram e nunca entram em conflito com o upstream:
 
+### Clonagem de Grupos
 - `Telegram/SourceFiles/ayu/features/forward/bulk_forward.h/cpp`
+
+### Cópia sem download / Tradução com mídia e links
+- `Telegram/SourceFiles/ayu/features/forward/copy_forward.h/cpp`
+
+### Worker na VPS (cliente HTTP, Preferences, janela de jobs, login por QR)
+- `Telegram/SourceFiles/ayu/features/vps/vps_client.h/cpp`
+- `Telegram/SourceFiles/ayu/features/vps/vps_ui.h/cpp`
+- Projeto do worker (Python): `D:\TBuildgram-worker` (fora do repositório do Vgram; ver `INSTALL.md` lá)
+
+### Export/Import de Membros
 - `Telegram/SourceFiles/ayu/features/members/member_tools.h/cpp`
+
+### Sync Groups
 - `Telegram/SourceFiles/ayu/features/sync/sync_manager.h/cpp`
 - `Telegram/SourceFiles/ayu/features/sync/sync_hooks.h/cpp`
 

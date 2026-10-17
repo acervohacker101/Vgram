@@ -145,15 +145,18 @@ ShowDuplicateGroupBox (GenericBox - setup)
 
 ---
 
-## 4. AUTO-CLEANUP DE MIDIA (FUNCIONAL)
+## 4. FORWARD DE GRUPO FECHADO SEM DISCO + CLEANUP IMEDIATO (2026-09-17)
 
-### Arquivo modificado:
-- `Telegram/SourceFiles/ayu/features/forward/ayu_forward.cpp`
+### Arquivos modificados:
+- `Telegram/SourceFiles/ayu/features/forward/ayu_forward.cpp/.h`
 
 ### O que faz:
-Apos forward de grupo com `noForwards` (conteudo restrito), os arquivos baixados localmente sao deletados automaticamente. Deleta:
-- Documentos listados no `documentPaths`
-- Fotos temporarias criadas nos ultimos 10 minutos na pasta de download
+- `AyuForward::forwardMessages` (usado pelo forward normal de conteudo restrito, via `apiwrap.cpp`) agora chama `AyuCopy::CopyItemsSync`:
+  por referencia -> relay em memoria -> so entao disco. Rich messages e monoforum continuam no caminho antigo.
+- O caminho antigo virou `forwardMessagesLegacy` e foi reescrito: nao baixa mais o lote inteiro antes.
+  Baixa UMA mensagem (ou um album), envia, e apaga imediatamente com `QFile::remove` (delecao permanente, nao passa pela Lixeira).
+- So apaga arquivos criados pelo proprio forward (`birthTime >= inicio do download`). O cleanup antigo
+  ("apaga tudo da pasta de download modificado nos ultimos 10 min") foi REMOVIDO - ele podia apagar downloads do usuario.
 
 ---
 
@@ -215,6 +218,54 @@ Settings -> AyuGram Preferences -> Other
 - `<QFileDialog>`
 
 ---
+
+## 6.1. COPIA SEM DOWNLOAD + TRADUCAO COM MIDIA/LINKS/TOPICO (2026-09-17)
+
+### Arquivos criados:
+- `Telegram/SourceFiles/ayu/features/forward/copy_forward.h`
+- `Telegram/SourceFiles/ayu/features/forward/copy_forward.cpp` (namespace `AyuCopy`)
+
+### Arquivos modificados:
+- `bulk_forward.cpp` - modo traducao e itens restritos agora usam `AyuCopy::CopyItemsSync`; seletor de idioma em lista
+- `history_view_draft_options.cpp/.h` - "Translate & Send..." usa `AyuCopy::CopyItemsAsync`; novo campo `topicRootId` nos args
+- `history_view_compose_controls.cpp` - passa `.topicRootId` para `EditDraftOptions`
+
+### O que o AyuCopy faz (por mensagem ou album):
+1. Tira um snapshot dos itens na main thread (texto+entidades, foto/documento, groupId, spoiler).
+2. Se ha idioma: traduz texto/legenda preservando entidades:
+   - Texto vira HTML plano `<a i=N>trecho</a>` (formato do translateHtml do Google); N indexa uma tabela de segmentos -> entidades.
+   - Entidades "atomicas" (Url, mention, hashtag, code, pre, custom emoji...) sao restauradas do texto ORIGINAL, nunca traduzidas.
+   - Fallback: `MTPmessages_TranslateText` com entidades. Se tudo falhar, envia o texto original.
+   - Rede de seguranca: qualquer URL do original que sumiu da traducao e anexada no final (`EnsureLinksKept`).
+3. Envio com MTP cru (`messages.sendMessage` / `sendMedia` / `sendMultiMedia`), com `reply_to.top_msg_id` montado na mao
+   -> nao depende de `forumTopicFor()` (que cai em General quando o topico nao esta carregado localmente). Era essa a causa de "vai para o General".
+4. Midia, em 3 niveis:
+   - a) por referencia (`inputMediaPhoto`/`inputMediaDocument` com id+access_hash+file_reference): ZERO download. Em FILE_REFERENCE_* refaz `requestMessageData` e tenta de novo.
+   - b) se o servidor recusar (ex. `CHAT_FORWARDS_RESTRICTED`): **relay em memoria** (`Relay`): baixa partes de 128KB via `Media::Streaming::LoaderMtproto` e sobe na hora como partes de 512KB (`upload.saveBigFilePart`/`saveFilePart`) nas sessoes de upload 8..11. Buffer maximo ~6MB de RAM, nada toca o disco. Albuns: `messages.uploadMedia` por item + `sendMultiMedia`.
+   - c) ultimo recurso: caminho antigo (`AyuSync::forwardMessagesSync`, que baixa em disco) - so para tipos nao suportados (poll, geo, ttl...) ou se o relay falhar.
+5. Legenda traduzida maior que o limite -> envia midia sem legenda + texto em mensagem separada. Texto > limite -> `CutPart`.
+
+### Log:
+- `vgram_clone.log` registra "by-reference send refused: ERRO", "relay: streaming X (N bytes) in memory" e o resumo "Copy: N sent, N failed, N streamed in memory".
+
+## 6.2. MODO VPS + PROGRESSO POR BYTES (2026-09-17)
+
+### Arquivos criados:
+- `Telegram/SourceFiles/ayu/features/vps/vps_client.h/.cpp` - config (`%AppData%/vgram_vps.json`: enabled/url/token), cliente HTTP JSON (QNAM), `SubmitClone`/`SubmitForward`, `DescribeJob`
+- `Telegram/SourceFiles/ayu/features/vps/vps_ui.h/.cpp` - secao em Preferences > Other, login por QR (`/auth/qr` + `MTPauth_AcceptLoginToken`), caixa de senha 2FA, janela "VPS jobs" (QTableWidget, poll 2s, pause/resume/cancel/delete/log)
+- Worker Python (Telethon + aiohttp): `D:\TBuildgram-worker\` - `INSTALL.md` explica deploy (`deploy.py`), nginx 8443, systemd, API
+
+### Arquivos modificados:
+- `settings_other.cpp` - chama `VgramVps::BuildSettingsSection(builder, ayu)`
+- `bulk_forward.cpp` - se `VgramVps::Active()`, o botao Clone envia o job para a VPS; `DuplicateState.file` + `BuildProgressText` mostram arquivo em transito
+- `ayu_forward.cpp/.h` - se VPS ativa, `forwardMessages` cria job `forward` (por peer de origem) e nao faz nada local; `ForwardState` ganhou `fileName/fileDone/fileTotal/fileSpeed` e `stateName()` mostra "arquivo: X / Y (Z%) - N/s" na barra inferior
+- `copy_forward.cpp/.h` - `CopyOptions.fileProgress` + `FileProgress`; `Relay` reporta a cada 250ms; `FormatBytes`
+
+### Como funciona:
+- Toggle "Use VPS for cloning and restricted forwards" desligado = tudo local (comportamento anterior).
+- Ligado + URL + token: Duplicate group e forwards de conteudo restrito viram jobs no worker. Janela "VPS jobs" abre automaticamente.
+- Login: o Vgram pede token QR ao worker e aceita com a propria sessao (sem telefone/codigo). 2FA -> caixa de senha.
+- Worker: fila sequencial, checkpoints (dest criado, topicos mapeados, ultimo id por topico) -> retoma apos restart. Estrategia por mensagem igual a local (forward rapido -> referencia -> relay em memoria -> forward simples).
 
 ## 7. MENU DE CONTEXTO
 
@@ -347,6 +398,7 @@ Estrutura JSON:
 8. ~~**[MEDIO] Traducao na clonagem**~~ - FEITO (checkbox + TranslateTextSync)
 9. ~~**[MEDIO] Traducao no forward**~~ - FEITO (Translate & Send no painel de forward)
 10. ~~**[MEDIO] Backup/Restore de grupos**~~ - FEITO (CSV com admins + join automatico + mensagem)
+10.1. ~~**[ALTO] Traducao com midia/links/topico correto + clone sem download**~~ - FEITO (`copy_forward.cpp`)
 11. **[MEDIO] Populacao do message ID mapping no sync forward** - Para que sync de edicao funcione, precisa chamar `storeMessageMapping()` apos cada forward
 12. **[BAIXO] Score da conta** - Mostrar flags/status da conta no perfil
 13. **[BAIXO] Buscar invite links para grupos privados onde usuario e admin** - Usar `messages.getExportedChatInvites` no backup

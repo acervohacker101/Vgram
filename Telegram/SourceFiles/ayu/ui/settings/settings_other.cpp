@@ -6,6 +6,8 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ui/settings/settings_other.h"
 
+#include "ayu/features/vps/vps_ui.h"
+
 #include "lang_auto.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/ui/boxes/donate_qr_box.h"
@@ -724,6 +726,7 @@ const auto kMeta = BuildHelper({
 	builder.addSkip();
 	BuildDonations(builder);
 	BuildCrashReporting(builder, ayu);
+	VgramVps::BuildSettingsSection(builder, ayu);
 	BuildOtherThings(builder);
 });
 

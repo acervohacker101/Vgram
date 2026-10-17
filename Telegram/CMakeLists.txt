@@ -225,6 +225,14 @@ set(ayugram_files
         ayu/features/forward/ayu_sync.h
         ayu/features/forward/bulk_forward.cpp
         ayu/features/forward/bulk_forward.h
+        ayu/features/forward/copy_forward.cpp
+        ayu/features/forward/copy_forward.h
+        ayu/features/vps/vps_client.cpp
+        ayu/features/vps/vps_client.h
+        ayu/features/vps/vps_ui.cpp
+          ayu/features/vps/vps_ui.h
+          ayu/features/vps/vps_backup_ui.cpp
+          ayu/features/vps/vps_cloud_ui.cpp
         ayu/features/members/member_tools.cpp
         ayu/features/members/member_tools.h
         ayu/features/sync/sync_manager.cpp

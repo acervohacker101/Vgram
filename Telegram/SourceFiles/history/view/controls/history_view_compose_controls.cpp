@@ -2400,6 +2400,7 @@ void ComposeControls::init() {
 				topicRootId,
 				monoforumPeerId,
 				replyToId); },
+			.topicRootId = topicRootId,
 		});
 	}, _wrap->lifetime());
 

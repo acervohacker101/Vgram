@@ -9,6 +9,8 @@
 #include "apiwrap.h"
 #include "lang_auto.h"
 #include "ayu/features/forward/ayu_forward_rich.h"
+#include "ayu/features/forward/copy_forward.h"
+#include "ayu/features/vps/vps_ui.h"
 #include "ayu/features/forward/ayu_sync.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/random.h"
@@ -82,7 +84,18 @@ std::pair<QString, QString> stateName(const PeerId &id) {
 
 	);
 
-	const auto partString = state->totalChunks <= 1 ? messagesString : (messagesString + " • " + chunkString);
+	auto partString = state->totalChunks <= 1 ? messagesString : (messagesString + " • " + chunkString);
+	if (!state->fileName.isEmpty() && state->fileTotal > 0) {
+		auto fileString = u"%1: %2 / %3 (%4%)"_q
+			.arg(state->fileName)
+			.arg(AyuCopy::FormatBytes(state->fileDone))
+			.arg(AyuCopy::FormatBytes(state->fileTotal))
+			.arg(state->fileDone * 100 / state->fileTotal);
+		if (state->fileSpeed > 0) {
+			fileString += u" \u2022 %1/s"_q.arg(AyuCopy::FormatBytes(state->fileSpeed));
+		}
+		partString = partString + " • " + fileString;
+	}
 
 	QString status;
 
@@ -330,6 +343,108 @@ void forwardMessages(
 	const auto items = draft.items;
 	const auto history = action.history;
 	const auto peer = history->peer;
+	const auto topicRootId = action.replyTo.topicRootId;
+	const auto monoforumPeerId = action.replyTo.monoforumPeerId;
+
+	const auto hasRich = [&] {
+		auto result = false;
+		crl::on_main_sync([&] {
+			result = ranges::any_of(items, [](not_null<HistoryItem*> item) {
+				return item->richPage() != nullptr;
+			});
+		});
+		return result;
+	}();
+	if (hasRich || monoforumPeerId || items.empty()) {
+		forwardMessagesLegacy(session, action, forwardState, draft);
+		return;
+	}
+
+	if (VgramVps::Active()) {
+		auto bySource = base::flat_map<PeerId, std::vector<MsgId>>();
+		crl::on_main_sync([&] {
+			for (const auto &item : items) {
+				bySource[item->history()->peer->id].push_back(item->id);
+			}
+			history->setForwardDraft(topicRootId, monoforumPeerId, {});
+		});
+		for (const auto &[sourceId, ids] : bySource) {
+			VgramVps::StartForward(session, {
+				.source = sourceId,
+				.ids = ids,
+				.dest = peer->id,
+				.topicRootId = topicRootId,
+				.hideSender = (draft.options
+					!= Data::ForwardOptions::PreserveInfo),
+				.dropCaptions = (draft.options
+					== Data::ForwardOptions::NoNamesAndCaptions),
+			});
+		}
+		const auto i = forwardStates.find(peer->id);
+		if (i != forwardStates.end()) {
+			i->second->updateBottomBar(*session, &peer->id, ForwardState::State::Finished);
+		}
+		return;
+	}
+
+	crl::on_main([=]
+	{
+		history->setForwardDraft(topicRootId, monoforumPeerId, {});
+	});
+
+	const auto state = forwardState
+		? std::make_shared<ForwardState>(*forwardStates[peer->id])
+		: std::make_shared<ForwardState>(1);
+	forwardStates[peer->id] = state;
+	state->totalMessages = items.size();
+	state->sentMessages = 0;
+	state->updateBottomBar(*session, &peer->id, ForwardState::State::Sending);
+
+	const auto peerId = peer->id;
+	[[maybe_unused]] const auto result = AyuCopy::CopyItemsSync(
+		session,
+		items,
+		peer,
+		topicRootId,
+		{
+			.dropCaptions = (draft.options
+				== Data::ForwardOptions::NoNamesAndCaptions),
+			.cancelled = [=] { return state->stopRequested.load(); },
+			.progress = [=](int count) {
+				state->sentMessages += count;
+				state->fileName.clear();
+				state->fileDone = 0;
+				state->fileTotal = 0;
+				forwardStates[peerId] = state;
+				state->updateBottomBar(
+					*session,
+					&peerId,
+					ForwardState::State::Sending);
+			},
+			.fileProgress = [=](const AyuCopy::FileProgress &progress) {
+				state->fileName = progress.name;
+				state->fileDone = progress.done;
+				state->fileTotal = progress.total;
+				state->fileSpeed = progress.bytesPerSecond;
+				forwardStates[peerId] = state;
+				state->updateBottomBar(
+					*session,
+					&peerId,
+					ForwardState::State::Sending);
+			},
+		});
+	forwardStates[peerId] = state;
+	state->updateBottomBar(*session, &peerId, ForwardState::State::Finished);
+}
+
+void forwardMessagesLegacy(
+	not_null<Main::Session*> session,
+	const Api::SendAction &action,
+	bool forwardState,
+	const Data::ResolvedForwardDraft &draft) {
+	const auto items = draft.items;
+	const auto history = action.history;
+	const auto peer = history->peer;
 
 	const auto topicRootId = action.replyTo.topicRootId;
 	const auto monoforumPeerId = action.replyTo.monoforumPeerId;
@@ -350,13 +465,7 @@ void forwardMessages(
 
 	std::unordered_map<uint64, uint64> groupIds;
 
-	std::vector<not_null<HistoryItem*>> toBeDownloaded;
-
 	for (const auto item : items) {
-		if (mediaDownloadable(item->media())) {
-			toBeDownloaded.push_back(item);
-		}
-
 		if (item->groupId()) {
 			const auto currentId = groupIds.find(item->groupId().value);
 
@@ -366,15 +475,6 @@ void forwardMessages(
 		}
 	}
 	state->totalMessages = items.size();
-	auto documentPaths = AyuSync::DocumentPaths();
-	if (!toBeDownloaded.empty()) {
-		state->state = ForwardState::State::Downloading;
-		state->updateBottomBar(*session, &peer->id, ForwardState::State::Downloading);
-		documentPaths = AyuSync::loadDocuments(
-			session,
-			toBeDownloaded,
-			[state] { return state->stopRequested.load(); });
-	}
 	if (state->stopRequested) {
 		state->updateBottomBar(*session, &peer->id, ForwardState::State::Finished);
 		return;
@@ -445,6 +545,53 @@ void forwardMessages(
 				continue;
 			}
 
+			// Download only this message (or album) right before sending
+			// and wipe it from disk as soon as it is sent.
+			auto unitItems = std::vector<not_null<HistoryItem*>>{ item };
+			if (const auto groupId = item->groupId()) {
+				for (auto k = i + 1; k < int(items.size()); ++k) {
+					if (items[k]->groupId() != groupId) {
+						break;
+					} else if (mediaDownloadable(items[k]->media())) {
+						unitItems.push_back(items[k]);
+					}
+				}
+			}
+			const auto downloadStarted = QDateTime::currentDateTime()
+				.addSecs(-2);
+			state->updateBottomBar(*session, &peer->id, ForwardState::State::Downloading);
+			const auto documentPaths = AyuSync::loadDocuments(
+				session,
+				unitItems,
+				[state] { return state->stopRequested.load(); });
+			const auto wipeDownloaded = gsl::finally([&] {
+				auto paths = QStringList();
+				for (const auto &[document, path] : documentPaths) {
+					paths.push_back(path);
+				}
+				for (const auto &unitItem : unitItems) {
+					const auto unitMedia = unitItem->media();
+					if (const auto photo = unitMedia
+							? unitMedia->photo()
+							: nullptr) {
+						paths.push_back(AyuSync::filePath(session, photo));
+					}
+				}
+				for (const auto &path : paths) {
+					const auto info = QFileInfo(path);
+					if (!path.isEmpty()
+						&& info.isFile()
+						&& info.birthTime() >= downloadStarted) {
+						QFile::remove(path);
+					}
+				}
+			});
+			if (state->stopRequested) {
+				state->updateBottomBar(*session, &peer->id, ForwardState::State::Finished);
+				return;
+			}
+			state->updateBottomBar(*session, &peer->id, ForwardState::State::Sending);
+
 			std::vector<not_null<Data::Media*>> groupMedia;
 			auto preparedMedia = prepareMedia(
 				session,
@@ -511,31 +658,6 @@ void forwardMessages(
 		// "i" is incremented in prepareMedia
 	}
 	state->updateBottomBar(*session, &peer->id, ForwardState::State::Finished);
-
-	// Auto-cleanup: delete downloaded files after forward.
-	for (const auto &[doc, path] : documentPaths) {
-		if (!path.isEmpty() && QFile::exists(path)) {
-			QFile::remove(path);
-		}
-	}
-	// Also clean up photos from the save path.
-	const auto savePath = AyuSync::pathForSave(session);
-	if (!savePath.isEmpty()) {
-		QDir saveDir(savePath);
-		const auto files = saveDir.entryList(
-			QDir::Files | QDir::NoDotAndDotDot);
-		for (const auto &f : files) {
-			const auto fullPath = saveDir.filePath(f);
-			const auto info = QFileInfo(fullPath);
-			// Only delete files created in the last 10 minutes
-			// (to avoid deleting user's real downloads).
-			const auto age = info.lastModified().secsTo(
-				QDateTime::currentDateTime());
-			if (age >= 0 && age < 600) {
-				QFile::remove(fullPath);
-			}
-		}
-	}
 }
 
 } // namespace AyuForward

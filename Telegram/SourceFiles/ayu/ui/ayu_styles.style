@@ -124,3 +124,7 @@ ayuServiceTimeBadgeVerticalPadding: 2px;
 ayuServiceTimeBadgeGap: 8px;
 ayuServiceTimeBadgeTrailingInset: 3px;
 ayuServiceTimeBadgeLastLineWidthAdd: 9px;
+vpsBackupWidth: 780px;
+vpsBackupHeight: 700px;
+vpsJobsWidth: 1060px;
+vpsJobsHeight: 620px;

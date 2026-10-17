@@ -10,8 +10,11 @@
 #include "lang_auto.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/features/forward/ayu_sync.h"
+#include "ayu/features/forward/copy_forward.h"
+#include "ayu/features/vps/vps_ui.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/flags.h"
+#include "base/flat_set.h"
 #include "base/random.h"
 #include "base/timer.h"
 #include "boxes/add_contact_box.h"
@@ -28,6 +31,7 @@
 #include "main/main_session.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/layers/generic_box.h"
+#include "ui/layers/show.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/painter.h"
 #include "ui/text/text_utilities.h"
@@ -35,11 +39,15 @@
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
+#include "ui/wrap/slide_wrap.h"
+#include "ui/wrap/vertical_layout.h"
+#include "settings/settings_common.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_settings.h"
 
 #include <QCloseEvent>
 #include <QDateTime>
@@ -111,83 +119,6 @@ void CloneLogClose() {
 constexpr auto kMaxRetries = 3;
 constexpr auto kRetryDelayMs = 3000;
 
-// ============================================================
-// Translate text synchronously via MTPmessages_TranslateText.
-// Returns translated text, or original if translation fails.
-// ============================================================
-QString TranslateTextSync(
-		not_null<Main::Session*> session,
-		const QString &text,
-		const QString &toLang) {
-	if (text.trimmed().isEmpty() || toLang.isEmpty()) {
-		return text;
-	}
-
-	auto latch = std::make_shared<TimedCountDownLatch>(1);
-	auto result = std::make_shared<QString>(text);
-
-	crl::on_main([=] {
-		using Flag = MTPmessages_TranslateText::Flag;
-		auto textVec = QVector<MTPTextWithEntities>();
-		textVec.push_back(MTP_textWithEntities(
-			MTP_string(text),
-			MTP_vector<MTPMessageEntity>()));
-
-		session->api().request(MTPmessages_TranslateText(
-			MTP_flags(Flag::f_text),
-			MTP_inputPeerEmpty(),
-			MTPVector<MTPint>(),
-			MTP_vector<MTPTextWithEntities>(textVec),
-			MTP_string(toLang),
-			MTPstring()
-		)).done([=](const MTPmessages_TranslatedText &response) {
-			const auto &results = response.data().vresult().v;
-			if (!results.isEmpty()) {
-				*result = qs(results.front().data().vtext());
-			}
-			latch->countDown();
-		}).fail([=](const MTP::Error &) {
-			latch->countDown();
-		}).send();
-	});
-
-	latch->await(std::chrono::minutes(1));
-	return *result;
-}
-
-// ============================================================
-// Send a text message (not forward) to a destination.
-// Used when translating — we can't forward translated text.
-// ============================================================
-void SendTextMessageSync(
-		not_null<Main::Session*> session,
-		not_null<PeerData*> destPeer,
-		MsgId destTopicRootId,
-		const QString &text) {
-	if (text.trimmed().isEmpty()) return;
-
-	auto latch = std::make_shared<TimedCountDownLatch>(1);
-
-	crl::on_main([=] {
-		const auto history = session->data().history(destPeer);
-		auto action = Api::SendAction(history);
-		action.clearDraft = false;
-		if (destTopicRootId) {
-			action.replyTo.topicRootId = destTopicRootId;
-			action.replyTo.messageId = FullMsgId(
-				destPeer->id, destTopicRootId);
-		}
-
-		auto message = Api::MessageToSend(action);
-		message.textWithTags.text = text;
-		session->api().sendMessage(std::move(message));
-
-		latch->countDown();
-	});
-
-	latch->await(std::chrono::minutes(2));
-}
-
 struct TopicInfo {
 	MsgId rootId;
 	QString title;
@@ -219,6 +150,10 @@ struct DuplicateState {
 	// Translation: empty = no translation.
 	QString translateLang;
 
+	// Topic selection: when filtered, only these source roots are cloned.
+	bool topicsFiltered = false;
+	base::flat_set<MsgId> selectedTopicRoots;
+
 	enum class Phase {
 		Enumerating,
 		CreatingGroup,
@@ -233,6 +168,10 @@ struct DuplicateState {
 	// Current topic name for progress display.
 	std::mutex currentTopicMutex;
 	QString currentTopicName;
+
+	// File currently streamed in memory (restricted sources).
+	std::mutex fileMutex;
+	AyuCopy::FileProgress file;
 
 	// Verification results.
 	struct VerifyResult {
@@ -388,12 +327,50 @@ MessageBatchResult LoadMessageBatch(
 // Forward items with retry logic.
 // Returns number of items actually forwarded.
 // ============================================================
+struct CopyCounts {
+	int sent = 0;
+	int failed = 0;
+};
+
+CopyCounts CopyWithoutDownload(
+		not_null<Main::Session*> session,
+		const std::vector<not_null<HistoryItem*>> &items,
+		const Api::SendAction &action,
+		const QString &translateTo,
+		Fn<bool()> cancelled,
+		Fn<void()> checkpoint,
+		Fn<void(int)> progress,
+		Fn<void(const AyuCopy::FileProgress &)> fileProgress = nullptr) {
+	const auto result = AyuCopy::CopyItemsSync(
+		session,
+		items,
+		action.history->peer,
+		action.replyTo.topicRootId,
+		{
+			.translateTo = translateTo,
+			.cancelled = std::move(cancelled),
+			.checkpoint = std::move(checkpoint),
+			.progress = std::move(progress),
+			.fileProgress = std::move(fileProgress),
+			.log = [](const QString &text) { CloneLog(text); },
+		});
+	CloneLog(u"  Copy: %1 sent, %2 failed, %3 ignored, %4 in memory"_q
+		.arg(result.sent)
+		.arg(result.failed)
+		.arg(result.skipped)
+		.arg(result.relayed));
+	return { result.sent, result.failed };
+}
+
 int ForwardItemsWithRetry(
 		not_null<Main::Session*> session,
 		const std::vector<not_null<HistoryItem*>> &items,
 		const Api::SendAction &action,
 		Data::ForwardOptions options,
-		int maxRetries) {
+		int maxRetries,
+		Fn<bool()> cancelled = nullptr,
+		Fn<void()> checkpoint = nullptr,
+		Fn<void(const AyuCopy::FileProgress &)> fileProgress = nullptr) {
 	CloneLog(u"ForwardItemsWithRetry: %1 items, topicRoot=%2"_q
 		.arg(items.size())
 		.arg(action.replyTo.topicRootId.bare));
@@ -404,16 +381,16 @@ int ForwardItemsWithRetry(
 		AyuForward::isFullAyuForwardNeeded(items.front());
 
 	if (peerNeedsAyu) {
-		// Entire peer is restricted — all items need AyuForward.
-		CloneLog(u"  Using AyuForward (peer noForwards)"_q);
-		AyuForward::forwardMessages(
+		CloneLog(u"  Peer is noForwards: copying without download"_q);
+		return CopyWithoutDownload(
 			session,
+			items,
 			action,
-			false,
-			Data::ResolvedForwardDraft(items, options));
-		CloneLog(u"  AyuForward completed %1 items"_q
-			.arg(items.size()));
-		return int(items.size());
+			QString(),
+			cancelled,
+			checkpoint,
+			nullptr,
+			fileProgress).sent;
 	}
 
 	// Check if individual items need AyuForward.
@@ -473,15 +450,17 @@ int ForwardItemsWithRetry(
 
 	// Forward restricted items via AyuForward (download + re-send).
 	if (!ayuItems.empty()) {
-		CloneLog(u"  AyuForward: %1 restricted items"_q
+		CloneLog(u"  Restricted items: %1, copying without download"_q
 			.arg(ayuItems.size()));
-		AyuForward::forwardMessages(
+		totalForwarded += CopyWithoutDownload(
 			session,
+			ayuItems,
 			action,
-			false,
-			Data::ResolvedForwardDraft(ayuItems, options));
-		totalForwarded += int(ayuItems.size());
-		CloneLog(u"  AyuForward completed"_q);
+			QString(),
+			cancelled,
+			checkpoint,
+			nullptr,
+			fileProgress).sent;
 	}
 
 	return totalForwarded;
@@ -624,56 +603,58 @@ int LoadAndForwardMessages(
 			continue;
 		}
 
-		// Translation mode: translate + send as new messages.
+		auto action = Api::SendAction(destHistory);
+		action.replyTo.topicRootId = destTopicRootId;
+		action.clearDraft = false;
+
+		const auto cancelled = [=] {
+			return state->stopRequested.load();
+		};
+		const auto checkpoint = [=] {
+			WaitWhilePaused(state->paused, state->stopRequested);
+		};
+		const auto fileProgress = [=](const AyuCopy::FileProgress &file) {
+			auto lock = std::lock_guard(state->fileMutex);
+			state->file = file;
+		};
+		const auto progress = [=](int count) {
+			state->sentMessages += count;
+			auto lock = std::lock_guard(state->fileMutex);
+			state->file = AyuCopy::FileProgress();
+		};
 		if (!state->translateLang.isEmpty()) {
-			for (const auto &item : items) {
-				if (state->stopRequested) break;
-				WaitWhilePaused(state->paused, state->stopRequested);
-
-				const auto originalText = item->originalText().text;
-				if (originalText.trimmed().isEmpty()) {
-					// Non-text message (media only) — skip or
-					// forward without translation.
-					state->skippedMessages++;
-					continue;
-				}
-
-				const auto translated = TranslateTextSync(
-					session,
-					originalText,
-					state->translateLang);
-
-				SendTextMessageSync(
-					session,
-					destPeer,
-					destTopicRootId,
-					translated);
-
-				totalForwarded++;
-				state->sentMessages++;
-
-				// Rate limit.
-				std::this_thread::sleep_for(
-					std::chrono::milliseconds(500));
-			}
+			const auto counts = CopyWithoutDownload(
+				session,
+				items,
+				action,
+				state->translateLang,
+				cancelled,
+				checkpoint,
+				progress,
+				fileProgress);
+			totalForwarded += counts.sent;
+			state->skippedMessages += counts.failed;
 		} else {
-			// Normal forward (no translation).
-			auto action = Api::SendAction(destHistory);
-			action.replyTo.topicRootId = destTopicRootId;
-			action.clearDraft = false;
-
 			const auto forwarded = ForwardItemsWithRetry(
 				session,
 				items,
 				action,
 				options,
-				kMaxRetries);
+				kMaxRetries,
+				cancelled,
+				checkpoint,
+				fileProgress);
+			{
+				auto lock = std::lock_guard(state->fileMutex);
+				state->file = AyuCopy::FileProgress();
+			}
 
 			if (forwarded > 0) {
 				totalForwarded += forwarded;
 				state->sentMessages += forwarded;
-			} else {
-				state->skippedMessages += int(items.size());
+			}
+			if (forwarded < int(items.size()) && !state->stopRequested) {
+				state->skippedMessages += int(items.size()) - forwarded;
 			}
 		}
 
@@ -1043,6 +1024,21 @@ QString BuildProgressText(const std::shared_ptr<DuplicateState> &state) {
 		if (skipped > 0) {
 			text += u" [%1 skipped]"_q.arg(skipped);
 		}
+		{
+			auto lock = std::lock_guard(state->fileMutex);
+			const auto &file = state->file;
+			if (!file.name.isEmpty() && file.total > 0) {
+				text += u"\n%1: %2 / %3 (%4%)"_q
+					.arg(file.name)
+					.arg(AyuCopy::FormatBytes(file.done))
+					.arg(AyuCopy::FormatBytes(file.total))
+					.arg(file.done * 100 / file.total);
+				if (file.bytesPerSecond > 0) {
+					text += u" \u2022 %1/s"_q
+						.arg(AyuCopy::FormatBytes(file.bytesPerSecond));
+				}
+			}
+		}
 		const auto startMs = state->startTimeMs.load();
 		if (sent > 0 && startMs > 0) {
 			const auto elapsed = crl::now() - startMs;
@@ -1113,9 +1109,20 @@ void VerifyClone(
 
 		int totalSrcMsgs = 0;
 		int totalDstMsgs = 0;
+		auto generalSeen = false;
+		if (state->topicsFiltered) {
+			result.srcTopics = int(state->selectedTopicRoots.size());
+		}
 
 		for (const auto &srcTopic : srcTopics) {
 			if (state->stopRequested) return;
+			if (state->topicsFiltered
+				&& !state->selectedTopicRoots.contains(srcTopic.rootId)) {
+				continue;
+			}
+			if (srcTopic.rootId == MsgId(1)) {
+				generalSeen = true;
+			}
 
 			const auto srcCount = CountMessagesInTopic(
 				session, sourcePeer, srcTopic.rootId,
@@ -1149,10 +1156,17 @@ void VerifyClone(
 		}
 
 		// Check General topic.
-		const auto srcGeneral = CountMessagesInTopic(
-			session, sourcePeer, MsgId(1), state->stopRequested);
-		const auto dstGeneral = CountMessagesInTopic(
-			session, destPeer, MsgId(1), state->stopRequested);
+		const auto checkGeneral = !generalSeen
+			&& (!state->topicsFiltered
+				|| state->selectedTopicRoots.contains(MsgId(1)));
+		const auto srcGeneral = checkGeneral
+			? CountMessagesInTopic(
+				session, sourcePeer, MsgId(1), state->stopRequested)
+			: 0;
+		const auto dstGeneral = checkGeneral
+			? CountMessagesInTopic(
+				session, destPeer, MsgId(1), state->stopRequested)
+			: 0;
 		totalSrcMsgs += srcGeneral;
 		totalDstMsgs += dstGeneral;
 		if (srcGeneral != dstGeneral) {
@@ -1210,6 +1224,12 @@ void DuplicateGroupImpl(
 	CloneLog(u"Options: hideSender=%1"_q
 		.arg(options == Data::ForwardOptions::NoSenderNames
 			? u"yes"_q : u"no"_q));
+	CloneLog(u"Source protected (noForwards): %1"_q
+		.arg(sourcePeer->isAyuNoForwards() ? u"YES"_q : u"no"_q));
+	CloneLog(u"Options: translateTo=%1"_q
+		.arg(state->translateLang.isEmpty()
+			? u"(none)"_q
+			: state->translateLang));
 	CloneLog(u"Total messages to clone: %1"_q
 		.arg(state->totalMessages.load()));
 	CloneLog(u"Total topics: %1"_q
@@ -1415,6 +1435,65 @@ void DuplicateGroupImpl(
 			newPeer,
 			Window::SectionShow::Way::Forward);
 	});
+}
+
+struct TopicChoice {
+	MsgId rootId = 0;
+	QString title;
+	int messages = 0;
+	bool selected = true;
+};
+
+void ShowTopicSelectionBox(
+		std::shared_ptr<Ui::Show> show,
+		std::shared_ptr<std::vector<TopicChoice>> choices,
+		Fn<void()> saved) {
+	show->showBox(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(rpl::single(u"Topics to clone"_q));
+
+		const auto boxes = std::make_shared<std::vector<Ui::Checkbox*>>();
+		const auto setAll = [=](bool value) {
+			for (const auto checkbox : *boxes) {
+				checkbox->setChecked(value);
+			}
+		};
+		Settings::AddButtonWithIcon(
+			box->verticalLayout(),
+			rpl::single(u"Select all"_q),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] { setAll(true); });
+		Settings::AddButtonWithIcon(
+			box->verticalLayout(),
+			rpl::single(u"Deselect all"_q),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] { setAll(false); });
+
+		for (const auto &choice : *choices) {
+			boxes->push_back(box->addRow(
+				object_ptr<Ui::Checkbox>(
+					box,
+					u"%1 (%2)"_q.arg(choice.title).arg(choice.messages),
+					choice.selected,
+					st::defaultBoxCheckbox),
+				style::margins(
+					st::boxRowPadding.left(),
+					st::boxRowPadding.left() / 2,
+					st::boxRowPadding.right(),
+					st::boxRowPadding.left() / 2)));
+		}
+
+		box->addButton(rpl::single(u"Save"_q), [=] {
+			for (auto i = 0; i != int(boxes->size()); ++i) {
+				(*choices)[i].selected = (*boxes)[i]->checked();
+			}
+			const auto callback = saved;
+			box->closeBox();
+			callback();
+		});
+		box->addButton(rpl::single(u"Cancel"_q), [=] {
+			box->closeBox();
+		});
+	}));
 }
 
 } // namespace
@@ -1876,25 +1955,69 @@ void ShowDuplicateGroupBox(
 		const auto translateCheck = box->addRow(
 			object_ptr<Ui::Checkbox>(
 				box,
-				u"Translate content to:"_q,
+				u"Translate content"_q,
 				false,
 				st::defaultBoxCheckbox));
 
-		const auto langInput = box->addRow(
-			object_ptr<Ui::InputField>(
+		const auto language = box->lifetime().make_state<
+			rpl::variable<QString>>(AyuCopy::LastLanguageCode());
+		const auto languageWrap = box->verticalLayout()->add(
+			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
 				box,
-				st::defaultInputField,
-				rpl::single(
-					u"Language code (en, pt, es, fr...)"_q)));
-		langInput->hide();
+				object_ptr<Ui::VerticalLayout>(box)));
+		languageWrap->hide(anim::type::instant);
+		Settings::AddButtonWithLabel(
+			languageWrap->entity(),
+			rpl::single(u"Language"_q),
+			language->value() | rpl::map([](const QString &code) {
+				return u"%1 (%2)"_q.arg(AyuCopy::LanguageName(code), code);
+			}),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
+			AyuCopy::ShowLanguageBox(
+				controller->uiShow(),
+				language->current(),
+				[=](QString code) { *language = code; });
+		});
 
 		translateCheck->checkedChanges(
 		) | rpl::on_next([=](bool checked) {
-			langInput->setVisible(checked);
-			if (checked) {
-				langInput->setFocus();
-			}
+			languageWrap->toggle(checked, anim::type::normal);
 		}, box->lifetime());
+
+		const auto choices = std::make_shared<std::vector<TopicChoice>>();
+		const auto topicsLabel = box->lifetime().make_state<
+			rpl::variable<QString>>();
+		const auto refreshTopicsLabel = [=] {
+			auto selected = 0;
+			auto messages = 0;
+			for (const auto &choice : *choices) {
+				if (choice.selected) {
+					++selected;
+					messages += choice.messages;
+				}
+			}
+			*topicsLabel = u"%1 of %2 (%3 msgs)"_q
+				.arg(selected)
+				.arg(choices->size())
+				.arg(messages);
+		};
+		const auto topicsWrap = box->verticalLayout()->add(
+			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+				box,
+				object_ptr<Ui::VerticalLayout>(box)));
+		topicsWrap->hide(anim::type::instant);
+		Settings::AddButtonWithLabel(
+			topicsWrap->entity(),
+			rpl::single(u"Select topics..."_q),
+			topicsLabel->value(),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
+			ShowTopicSelectionBox(
+				controller->uiShow(),
+				choices,
+				refreshTopicsLabel);
+		});
 
 		// Clone button (disabled until enumeration done).
 		const auto cloneButton = box->addButton(
@@ -1937,6 +2060,34 @@ void ShowDuplicateGroupBox(
 				statusLabel->setText(text);
 				cloneButton->setEnabled(true);
 
+				if (isForum && choices->empty()) {
+					auto hasGeneral = false;
+					for (auto i = 0; i != int(state->topics.size()); ++i) {
+						const auto &topic = state->topics[i];
+						hasGeneral = hasGeneral
+							|| (topic.rootId == MsgId(1));
+						choices->push_back({
+							.rootId = topic.rootId,
+							.title = topic.title,
+							.messages = (i < int(
+								state->topicMessageCounts.size()))
+								? state->topicMessageCounts[i]
+								: 0,
+						});
+					}
+					if (!hasGeneral && state->generalTopicMessages > 0) {
+						choices->push_back({
+							.rootId = MsgId(1),
+							.title = u"General"_q,
+							.messages = state->generalTopicMessages,
+						});
+					}
+					refreshTopicsLabel();
+					topicsWrap->toggle(
+						!choices->empty(),
+						anim::type::normal);
+				}
+
 				cloneButton->setClickedCallback([=] {
 					const auto options = hideSender->checked()
 						? Data::ForwardOptions::NoSenderNames
@@ -1944,12 +2095,81 @@ void ShowDuplicateGroupBox(
 
 					// Set translation language if enabled.
 					if (translateCheck->checked()) {
-						const auto lang =
-							langInput->getLastText().trimmed()
-								.toLower();
-						if (!lang.isEmpty()) {
-							state->translateLang = lang;
+						state->translateLang = language->current();
+					}
+
+					auto selectedRoots = std::vector<MsgId>();
+					if (isForum && !choices->empty()) {
+						auto all = true;
+						for (const auto &choice : *choices) {
+							if (choice.selected) {
+								selectedRoots.push_back(choice.rootId);
+							} else {
+								all = false;
+							}
 						}
+						if (selectedRoots.empty()) {
+							controller->showToast(
+								u"Select at least one topic."_q);
+							return;
+						}
+						if (all) {
+							selectedRoots.clear();
+						} else {
+							auto topics = std::vector<TopicInfo>();
+							auto counts = std::vector<int>();
+							auto total = 0;
+							state->selectedTopicRoots.clear();
+							for (const auto &root : selectedRoots) {
+								state->selectedTopicRoots.emplace(root);
+							}
+							for (auto i = 0;
+									i != int(state->topics.size());
+									++i) {
+								const auto &topic = state->topics[i];
+								if (!state->selectedTopicRoots.contains(
+										topic.rootId)) {
+									continue;
+								}
+								const auto count = (i < int(
+									state->topicMessageCounts.size()))
+									? state->topicMessageCounts[i]
+									: 0;
+								topics.push_back(topic);
+								counts.push_back(count);
+								total += count;
+							}
+							const auto explicitGeneral = ranges::any_of(
+								topics,
+								[](const TopicInfo &topic) {
+									return topic.rootId == MsgId(1);
+								});
+							if (explicitGeneral
+								|| !state->selectedTopicRoots.contains(
+									MsgId(1))) {
+								state->generalTopicMessages = 0;
+							}
+							total += state->generalTopicMessages;
+							state->topics = std::move(topics);
+							state->topicMessageCounts = std::move(counts);
+							state->totalTopics = int(state->topics.size());
+							state->totalMessages = total;
+							state->topicsFiltered = true;
+						}
+					}
+
+					if (VgramVps::Active()) {
+						const auto request = VgramVps::CloneRequest{
+							.source = sourcePeer,
+							.hideSender = (options
+								== Data::ForwardOptions::NoSenderNames),
+							.translateTo = state->translateLang,
+							.topicIds = selectedRoots,
+						};
+						state->stopRequested = true;
+						box->closeBox();
+						VgramVps::StartClone(controller, request);
+						return;
 					}
 
 					state->running = true;

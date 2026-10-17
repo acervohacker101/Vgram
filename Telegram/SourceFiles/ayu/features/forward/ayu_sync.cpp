@@ -529,7 +529,7 @@ void waitForMsgSync(not_null<Main::Session*> session, const Api::SendAction &act
 									  *lifetime);
 	});
 
-	latch->await(std::chrono::minutes(5));
+	latch->await(std::chrono::minutes(90));
 	crl::on_main([lifetime = base::take(lifetime)]
 	{
 		lifetime->destroy();

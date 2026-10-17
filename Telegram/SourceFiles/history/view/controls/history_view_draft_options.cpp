@@ -54,10 +54,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
-#include "apiwrap.h"
-#include "ayu/utils/telegram_helpers.h"
-#include "api/api_common.h"
-#include "api/api_sending.h"
+#include "ayu/features/forward/copy_forward.h"
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
@@ -1053,160 +1050,39 @@ void DraftOptionsBox(
 			});
 		}
 
-		// AyuGram: Translate & Send button.
 		Settings::AddButtonWithIcon(
 			bottom,
 			rpl::single(u"Translate & Send..."_q),
 			st::settingsButton,
 			{ &st::menuIconTranslate }
 		)->setClickedCallback([=] {
-			// Language options.
-			struct LangEntry {
-				QString code;
-				QString name;
-			};
-			static const auto langs = std::vector<LangEntry>{
-				{ u"en"_q, u"English"_q },
-				{ u"pt"_q, u"Portugu\u00eas"_q },
-				{ u"es"_q, u"Espa\u00f1ol"_q },
-				{ u"fr"_q, u"Fran\u00e7ais"_q },
-				{ u"de"_q, u"Deutsch"_q },
-				{ u"it"_q, u"Italiano"_q },
-				{ u"ru"_q, u"\u0420\u0443\u0441\u0441\u043a\u0438\u0439"_q },
-				{ u"zh"_q, u"\u4e2d\u6587"_q },
-				{ u"ja"_q, u"\u65e5\u672c\u8a9e"_q },
-				{ u"ko"_q, u"\ud55c\uad6d\uc5b4"_q },
-				{ u"ar"_q, u"\u0627\u0644\u0639\u0631\u0628\u064a\u0629"_q },
-				{ u"hi"_q, u"\u0939\u093f\u0928\u094d\u0926\u0940"_q },
-				{ u"tr"_q, u"T\u00fcrk\u00e7e"_q },
-				{ u"pl"_q, u"Polski"_q },
-				{ u"nl"_q, u"Nederlands"_q },
-				{ u"uk"_q, u"\u0423\u043a\u0440\u0430\u0457\u043d\u0441\u044c\u043a\u0430"_q },
-				{ u"id"_q, u"Bahasa Indonesia"_q },
-				{ u"th"_q, u"\u0e44\u0e17\u0e22"_q },
-				{ u"vi"_q, u"Ti\u1ebfng Vi\u1ec7t"_q },
-				{ u"sv"_q, u"Svenska"_q },
-			};
-
-			// Show language selection box.
-			show->show(Box([=](not_null<Ui::GenericBox*> langBox) {
-				langBox->setTitle(rpl::single(
-					u"Translate & Send"_q));
-
-				for (const auto &lang : langs) {
-					const auto code = lang.code;
-					const auto name = lang.name;
-					Settings::AddButtonWithIcon(
-						langBox->verticalLayout(),
-						rpl::single(u"%1 (%2)"_q
-							.arg(name).arg(code)),
-						st::settingsButton,
-						{}
-					)->setClickedCallback([=] {
-						langBox->closeBox();
-
-						// Translate each message and send.
-						const auto session = &show->session();
-						const auto &items =
-							state->forward.items;
-
-						crl::async([=] {
-							for (const auto &item : items) {
-								const auto text =
-									item->originalText().text;
-								if (text.trimmed().isEmpty()) {
-									continue;
-								}
-
-								// Translate via MTP.
-								auto latch = std::make_shared<
-									TimedCountDownLatch>(1);
-								auto result = std::make_shared<
-									QString>(text);
-
-								crl::on_main([=] {
-									using Flag =
-										MTPmessages_TranslateText
-											::Flag;
-									auto tv = QVector<
-										MTPTextWithEntities>();
-									tv.push_back(
-										MTP_textWithEntities(
-											MTP_string(text),
-											MTP_vector<
-												MTPMessageEntity
-											>()));
-									session->api().request(
-										MTPmessages_TranslateText(
-											MTP_flags(Flag::f_text),
-											MTP_inputPeerEmpty(),
-											MTPVector<MTPint>(),
-											MTP_vector<
-												MTPTextWithEntities
-											>(tv),
-											MTP_string(code),
-											MTPstring()
-									)).done([=](
-										const MTPmessages_TranslatedText
-												&r) {
-										const auto &res =
-											r.data().vresult().v;
-										if (!res.isEmpty()) {
-											*result = qs(
-												res.front()
-													.data()
-													.vtext());
-										}
-										latch->countDown();
-									}).fail([=](
-											const MTP::Error &) {
-										latch->countDown();
-									}).send();
-								});
-
-								latch->await(
-									std::chrono::minutes(1));
-
-								// Send translated text to
-								// the current chat.
-								auto sendLatch = std::make_shared<
-									TimedCountDownLatch>(1);
-								crl::on_main([=] {
-									const auto history =
-										args.history;
-									auto action =
-										Api::SendAction(history);
-									action.clearDraft = false;
-									auto msg =
-										Api::MessageToSend(action);
-									msg.textWithTags.text =
-										*result;
-									session->api().sendMessage(
-										std::move(msg));
-									sendLatch->countDown();
-								});
-								sendLatch->await(
-									std::chrono::minutes(1));
-
-								std::this_thread::sleep_for(
-									std::chrono::milliseconds(
-										300));
-							}
-						});
-
-						// Close the forward panel and clear
-						// the forward draft.
-						finish(
-							resolveReply(),
-							state->webpage,
-							std::nullopt);
+			const auto history = args.history;
+			const auto topicRootId = args.topicRootId
+				? args.topicRootId
+				: draft.reply.topicRootId;
+			const auto chosen = [=](QString code) {
+				const auto count = int(state->forward.items.size());
+				AyuCopy::CopyItemsAsync(
+					&show->session(),
+					state->forward.items,
+					history->peer,
+					topicRootId,
+					{ .translateTo = code },
+					[=](AyuCopy::CopyResult result) {
+						show->showToast((result.failed > 0)
+							? u"Translated: %1 sent, %2 failed."_q
+								.arg(result.sent)
+								.arg(result.failed)
+							: u"Translated and sent: %1 of %2."_q
+								.arg(result.sent)
+								.arg(count));
 					});
-				}
-
-				langBox->addButton(
-					rpl::single(u"Cancel"_q),
-					[=] { langBox->closeBox(); });
-			}));
+				finish(resolveReply(), state->webpage, std::nullopt);
+			};
+			AyuCopy::ShowLanguageBox(
+				show,
+				AyuCopy::LastLanguageCode(),
+				chosen);
 		});
 
 		Settings::AddButtonWithIcon(

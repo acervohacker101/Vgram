@@ -35,6 +35,7 @@ struct EditDraftOptionsArgs {
 	Fn<void(FullReplyTo, Data::WebPageDraft, Data::ForwardDraft)> done;
 	Fn<void(FullReplyTo)> highlight;
 	Fn<void()> clearOldDraft;
+	MsgId topicRootId = 0;
 };
 
 void EditDraftOptions(EditDraftOptionsArgs &&args);

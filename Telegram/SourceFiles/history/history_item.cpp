@@ -2729,6 +2729,8 @@ void HistoryItem::clearMediaAsExpired() {
 	const auto media = this->media();
 	if (!media || !media->ttlSeconds()) {
 		return;
+	} else if (isIncomingUnreadMedia()) {
+		return;
 	}
 
 	const auto &settings = AyuSettings::getInstance();

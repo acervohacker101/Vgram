@@ -36,6 +36,10 @@ public:
 	, currentChunk(other.currentChunk)
 	, totalMessages(other.totalMessages)
 	, sentMessages(other.sentMessages)
+	, fileName(other.fileName)
+	, fileDone(other.fileDone)
+	, fileTotal(other.fileTotal)
+	, fileSpeed(other.fileSpeed)
 	, state(other.state)
 	, stopRequested(other.stopRequested.load()) {
 	}
@@ -46,6 +50,11 @@ public:
 	int currentChunk = 0;
 	int totalMessages = 0;
 	int sentMessages = 0;
+
+	QString fileName;
+	int64 fileDone = 0;
+	int64 fileTotal = 0;
+	int64 fileSpeed = 0;
 
 	State state = State::Preparing;
 	std::atomic<bool> stopRequested = false;
@@ -60,6 +69,11 @@ void intelligentForward(
 	const Api::SendAction &action,
 	const Data::ResolvedForwardDraft &draft);
 void forwardMessages(
+	not_null<Main::Session*> session,
+	const Api::SendAction &action,
+	bool forwardState,
+	const Data::ResolvedForwardDraft &draft);
+void forwardMessagesLegacy(
 	not_null<Main::Session*> session,
 	const Api::SendAction &action,
 	bool forwardState,
