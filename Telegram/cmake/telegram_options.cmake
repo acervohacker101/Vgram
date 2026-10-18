@@ -40,6 +40,8 @@ if (DESKTOP_APP_DISABLE_AUTOUPDATE)
     target_compile_definitions(Telegram PRIVATE TDESKTOP_DISABLE_AUTOUPDATE)
 endif()
 
+option(TDESKTOP_BUILD_PACKER "Build the update Packer tool even without DESKTOP_APP_SPECIAL_TARGET." OFF)
+
 if (DESKTOP_APP_DISABLE_CRASH_REPORTS)
     target_compile_definitions(Telegram PRIVATE TDESKTOP_DISABLE_CRASH_REPORTS)
 endif()

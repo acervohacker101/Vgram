@@ -716,7 +716,7 @@ bool UnpackUpdate(const QString &filepath) {
 	QByteArray compressed = input.readAll();
 	input.close();
 
-	if (false && Updates::IsV2UpdateFile(compressed)) {
+	if (Updates::IsV2UpdateFile(compressed)) {
 		if (UnpackUpdateV2(filepath, compressed)) {
 			return true;
 		} else if (BuildIsCanary) {
@@ -2369,7 +2369,7 @@ void UpdateApplication() {
 			} else if (KSandbox::isSnap()) {
 				return "https://snapcraft.io/telegram-desktop";
 			}
-			return "https://t.me/AyuGramReleases";
+			return "https://github.com/acervohacker101/Vgram/releases";
 #endif // OS_WIN_STORE || OS_MAC_STORE
 		}();
 		UrlClickHandler::Open(url);

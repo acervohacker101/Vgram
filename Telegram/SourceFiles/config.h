@@ -44,9 +44,9 @@ inline const char *cGUIDStr() {
 
 static const char *UpdatesPublicKey = "\
 -----BEGIN RSA PUBLIC KEY-----\n\
-MIGJAoGBAOIENxe1sfT2t7b+HUMpnT6RnN/sCqY0JjK7/1A/59daDc6i/K4023jw\n\
-Us+187Pa2VSaPh3kDywp9PfLDFgFiPTD9BsBvpaSK9p3zyG8k6an3+GbUTlUgmFv\n\
-eI0pg7vmceIl0Lcy9nndfEx27UQId3Y3dQTMuwwFYGtjJAMHNNq5AgMBAAE=\n\
+MIGJAoGBAMBRFQn1t1WJie1dPwAOqoYBH8LTb4LNLggaF9hpH/Mswob4YJ7yvxzb\n\
+c/jjdFc9uA2b56MP0NIB/lft87mtsvImflB9ABYmkjOsvqmXCujn9SN4S0oJfksD\n\
+jwWNV+UXgj9xy7N2bBeCWnQ4YJYxBK/XbGXTKJk7CmB5jRPhJYiBAgMBAAE=\n\
 -----END RSA PUBLIC KEY-----\
 ";
 

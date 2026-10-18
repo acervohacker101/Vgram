@@ -402,8 +402,13 @@ Estrutura JSON:
 - `D:\TBuild\Libraries\win64	lottie` clonado em `31f1b542f8`, patch `patches/tlottie.patch` (repo `patches` em `519aaa08`),
   compilado com `cargo rustc --release --features c-api --crate-type staticlib --target x86_64-pc-windows-msvc`
   (`+crt-static`). Artefatos esperados pelo cmake: `tlottie/out/lib/tlottie.lib` e `tlottie/out/include/tlottie.h`.
-- ffmpeg existente **nao** tem `webm` muxer nem encoder `libvpx-vp9` (prepare.py novo pede os dois). Compila normalmente;
-  so a conversao de video sticker -> emoji personalizado e a saida WebM do editor de video ficam indisponiveis ate recompilar o ffmpeg.
+- ffmpeg (n6.1.6) **recompilado em 2026-10-18** com `--enable-muxer=webm` e `--enable-encoder=libvpx_vp9` via
+  `D:\TBuild\Libraries\win64\patchesuild_ffmpeg_win.sh` (msys64 + vcvars64, MSVC 14.44). `config_components.h` agora tem
+  `CONFIG_WEBM_MUXER 1` e `CONFIG_LIBVPX_VP9_ENCODER 1`; libs atualizadas em `ffmpeg/lib*/*.a` e `local/lib`.
+  Armadilhas ao rodar o script fora do prepare.py (a partir do Git Bash): limpar `ORIGINAL_PATH`, `PWD` e `OLDPWD` antes de
+  chamar `bash --login`, senao o profile do msys2 perde o PATH do MSVC (`cl.exe: command not found`) e o `PKG_CONFIG_PATH`
+  vira `D:/...` (o `D:` quebra a lista e o dav1d nao e encontrado). Receita completa na nota de sessao em
+  `%LOCALAPPDATA%\Claude-Data\...\side-session-notes\...fmpeg-rebuild-webm-vp9.md`.
 
 ### O que o 7.2.9 traz (resumo do changelog 7.1 -> 7.2.9)
 Editor de video (corte, qualidade, capa), mensagens de boas-vindas, fotos de perfil em video, proxy WEB, autodestruicao

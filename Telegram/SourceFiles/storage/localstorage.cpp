@@ -547,6 +547,16 @@ QString autoupdatePrefixFile() {
 	return cWorkingDir() + "tdata/prefix";
 }
 
+// Vgram serves its own updates: the checker requests
+// <prefix>/current6 and downloads <prefix> + the "link" from it, both
+// signed with the Vgram keys in Resources/update. The prefix pushed by the
+// Telegram DC config (autoupdate_url_prefix) is Telegram's own host and is
+// ignored. A non-empty tdata/prefix file in the working dir overrides the
+// default, which is how a local test server is used (-workdir).
+constexpr auto kVgramUpdatePrefix
+	= "https://github.com/acervohacker101/Vgram/releases/download/updates/";
+constexpr auto kLegacyAyuGramUpdatePrefix = "https://update.ayugram.one/";
+
 const QString &readAutoupdatePrefixRaw() {
 	Expects(!Core::UpdaterDisabled());
 
@@ -556,12 +566,13 @@ const QString &readAutoupdatePrefixRaw() {
 	}
 	QFile f(autoupdatePrefixFile());
 	if (f.open(QIODevice::ReadOnly)) {
-		const auto value = QString::fromUtf8(f.readAll());
-		if (!value.isEmpty()) {
+		const auto value = QString::fromUtf8(f.readAll()).trimmed();
+		if (!value.isEmpty()
+			&& value != QLatin1String(kLegacyAyuGramUpdatePrefix)) {
 			return AutoupdatePrefix(value);
 		}
 	}
-	return AutoupdatePrefix("https://update.ayugram.one/");
+	return AutoupdatePrefix(QString::fromLatin1(kVgramUpdatePrefix));
 }
 
 void writeAutoupdatePrefix(const QString &prefix) {
@@ -569,19 +580,23 @@ void writeAutoupdatePrefix(const QString &prefix) {
 		return;
 	}
 
-	const auto current = readAutoupdatePrefixRaw();
-    const auto fixedPrefix = QString::fromStdString("https://update.ayugram.one/");
-	if (current != fixedPrefix) {
-		AutoupdatePrefix(fixedPrefix);
-		QFile f(autoupdatePrefixFile());
-		if (f.open(QIODevice::WriteOnly)) {
-			f.write(fixedPrefix.toUtf8());
-			f.close();
-		}
-		if (cAutoUpdate()) {
-			Core::UpdateChecker checker;
-			checker.start();
-		}
+	// The argument is the Telegram DC config prefix, never used by Vgram.
+	// The only write here is the migration of a tdata/prefix file left by
+	// an AyuGram build, which pinned its own host into it.
+	QFile f(autoupdatePrefixFile());
+	if (!f.open(QIODevice::ReadOnly)) {
+		return;
+	}
+	const auto value = QString::fromUtf8(f.readAll()).trimmed();
+	f.close();
+	if (value != QLatin1String(kLegacyAyuGramUpdatePrefix)) {
+		return;
+	}
+	f.remove();
+	AutoupdatePrefix(QString::fromLatin1(kVgramUpdatePrefix));
+	if (cAutoUpdate()) {
+		Core::UpdateChecker checker;
+		checker.start();
 	}
 }
 
