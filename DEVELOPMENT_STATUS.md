@@ -1,7 +1,7 @@
 # Vgram Custom Features - Development Status
 
-**Data**: 2026-08-27
-**Base**: Vgram Desktop (fork do AyuGram Desktop, que é fork do Telegram Desktop)
+**Data**: 2026-10-17
+**Base**: Vgram Desktop sobre AyuGram Desktop **7.2.9** (fork do Telegram Desktop 7.2.9, layer 229)
 **Build**: `D:\TBuild\tdesktop\out\Debug\Vgram.exe`
 **Comando de build**:
 ```
@@ -383,6 +383,48 @@ Estrutura JSON:
 
 ### Ui::GenericBox::addRow com InputField
 - Precisa `#include "ui/widgets/fields/input_field.h"` para tipo completo
+
+---
+
+## 11. ATUALIZACAO PARA AYUGRAM 7.2.9 + RECUPERACAO DE DOWNLOADS (2026-10-17)
+
+### Merge do upstream
+- `git merge v7.2.9` (tag do AyuGram) sobre o `dev` do Vgram. Base anterior: 7.0.9.
+- Conflitos resolvidos (6 arquivos): `Telegram.rc`/`Updater.rc` (nome Vgram + versao 7.2.9), `setup.iss`
+  (`vgramsetup-*`), `main_window.cpp` (titulo "Vgram"), `window_peer_menu.cpp` (acoes do Vgram + `addBanFromChannel()` novo),
+  `history_item.cpp` (`clearMediaAsExpired` passou a usar a versao do upstream, que ja contem o `saveDeletedMessages`).
+- Todas as features exclusivas foram preservadas: clonagem (`bulk_forward`), copia sem download (`copy_forward`),
+  sync de grupos (`sync_*`), membros (`member_tools`), VPS multi-contas (`vps/*`), traducao no forward, backup/restore.
+- Submodulos atualizados: `cmake`, `codegen`, `lib_base`, `lib_ui`, `lib_tl`, `lib_lottie`, `lib_spellcheck`, `lib_webview`,
+  `MicroTeX`, `cmark-gfm`, `hunspell`. `ThirdParty/rlottie` foi removido pelo upstream (substituido por **tlottie**, em Rust).
+
+### Toolchain nova (fora do repositorio)
+- `D:\TBuild\Libraries\win64	lottie` clonado em `31f1b542f8`, patch `patches/tlottie.patch` (repo `patches` em `519aaa08`),
+  compilado com `cargo rustc --release --features c-api --crate-type staticlib --target x86_64-pc-windows-msvc`
+  (`+crt-static`). Artefatos esperados pelo cmake: `tlottie/out/lib/tlottie.lib` e `tlottie/out/include/tlottie.h`.
+- ffmpeg existente **nao** tem `webm` muxer nem encoder `libvpx-vp9` (prepare.py novo pede os dois). Compila normalmente;
+  so a conversao de video sticker -> emoji personalizado e a saida WebM do editor de video ficam indisponiveis ate recompilar o ffmpeg.
+
+### O que o 7.2.9 traz (resumo do changelog 7.1 -> 7.2.9)
+Editor de video (corte, qualidade, capa), mensagens de boas-vindas, fotos de perfil em video, proxy WEB, autodestruicao
+de foto/video, restauracao de janelas abertas, botoes/arquivos em rich messages, envio de musicas, varios crash fixes,
+correcoes de GIF/lottie, `OwningBytes` no FileLoader (evita dangling em imagens), endurecimento do MTProto (limite de gzip).
+
+### Recuperacao de downloads parados (problema "nao baixa nada de nenhum canal")
+Evidencia nos logs do perfil (`DebugLogs`): rajadas de `Network unreachable` / `Remote host closed socket` com centenas de
+`restarting Connection` por periodo, sessoes de upload (320001..360001) reconectando sem parar. Ou seja, instabilidade de rede
+entre o PC e os datacenters; quando passa, o cliente nem sempre retomava as partes pendentes rapido.
+- **Watchdog automatico** em `storage/download_manager_mtproto.cpp/.h`: a cada 15 s, se um DC tem bytes requisitados e
+  nenhuma parte concluiu ha 45 s (backoff 1x,2x,4x,8x), reinicia as conexoes daquele DC (`Instance::restart`) e, a partir
+  da 3a tentativa, `reInitConnection` (reenvia initConnection/getConfig). Loga `Download Warning: dc N ...` em `log.txt`.
+- **Botao manual** em Preferences -> Vgram -> Other -> **"Reconnect & resume downloads"**: `reInitConnection(1..5)` + `restart()`
+  da conta ativa. Substitui o "fechar e abrir o app".
+
+### Limite de contas
+`Main::Domain::kMaxAccounts = 100` / `kPremiumMaxAccounts = 200` ja estava no codigo (AyuGram, 2024) e continua em 7.2.9;
+`Domain::maxAccounts()` devolve >= 100. Nao ha limite de 4 no cliente: se o botao "Add account" nao aparecer, verificar se o
+binario em uso e o `out/Debug/Vgram.exe` atual. Observacao: cada conta mantem suas proprias conexoes MTProto; com dezenas de
+contas o consumo de memoria/sockets cresce proporcionalmente.
 
 ---
 

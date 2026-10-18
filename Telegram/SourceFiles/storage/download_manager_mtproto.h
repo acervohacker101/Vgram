@@ -98,6 +98,12 @@ private:
 		int sessionRemoveTimes = 0;
 		int timeouts = 0; // Since all sessions had successes >= required.
 		int totalRequested = 0;
+
+		// Vgram: stall watchdog bookkeeping.
+		crl::time pendingSince = 0;
+		crl::time lastSuccess = 0;
+		crl::time lastStallAction = 0;
+		int stallActions = 0;
 	};
 
 	void checkSendNext();
@@ -112,6 +118,7 @@ private:
 	void resetGeneration();
 	void sessionTimedOut(MTP::DcId dcId, int index);
 	void removeSession(MTP::DcId dcId);
+	void checkStalled();
 
 	const not_null<ApiWrap*> _api;
 
@@ -123,6 +130,7 @@ private:
 
 	base::flat_map<MTP::DcId, crl::time> _killSessionsWhen;
 	base::Timer _killSessionsTimer;
+	base::Timer _stallTimer;
 
 	base::flat_map<MTP::DcId, Queue> _queues;
 	rpl::lifetime _lifetime;

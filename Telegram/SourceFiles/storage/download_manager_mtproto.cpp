@@ -33,6 +33,14 @@ constexpr auto kRemoveSessionAfterTimeouts = 4;
 constexpr auto kResetDownloadPrioritiesTimeout = crl::time(200);
 constexpr auto kBadRequestDurationThreshold = 8 * crl::time(1000);
 
+// Vgram: if a datacenter keeps parts requested but none of them completes
+// for this long, the media connections of that datacenter are considered
+// stuck and get restarted (then re-initialized) instead of waiting forever.
+constexpr auto kStallCheckInterval = 15 * crl::time(1000);
+constexpr auto kStallTimeout = 45 * crl::time(1000);
+constexpr auto kStallReInitAfterActions = 3;
+constexpr auto kStallMaxBackoff = 8;
+
 // Each (session remove by timeouts) we wait for time:
 // kRetryAddSessionTimeout * max(removesCount, kMaxTrackedSessionRemoves)
 // and for successes in all remaining sessions:
@@ -120,7 +128,9 @@ DownloadManagerMtproto::DcBalanceData::DcBalanceData()
 DownloadManagerMtproto::DownloadManagerMtproto(not_null<ApiWrap*> api)
 : _api(api)
 , _resetGenerationTimer([=] { resetGeneration(); })
-, _killSessionsTimer([=] { killSessions(); }) {
+, _killSessionsTimer([=] { killSessions(); })
+, _stallTimer([=] { checkStalled(); }) {
+	_stallTimer.callEach(kStallCheckInterval);
 	_api->instance().restartsByTimeout(
 	) | rpl::filter([](MTP::ShiftedDcId shiftedDcId) {
 		return MTP::isDownloadDcId(shiftedDcId);
@@ -210,7 +220,12 @@ int DownloadManagerMtproto::changeRequestedAmount(
 	Assert(i != _balanceData.end());
 	Assert(index < i->second.sessions.size());
 	const auto result = (i->second.sessions[index].requested += delta);
+	const auto wasRequested = i->second.totalRequested;
 	i->second.totalRequested += delta;
+	if (wasRequested <= 0 && i->second.totalRequested > 0) {
+		i->second.pendingSince = crl::now();
+		i->second.stallActions = 0;
+	}
 	const auto findNonEmptySession = [](const DcBalanceData &data) {
 		using namespace rpl::mappers;
 		return ranges::find_if(
@@ -238,6 +253,8 @@ void DownloadManagerMtproto::requestSucceeded(
 	auto &dc = i->second;
 	Assert(index < dc.sessions.size());
 	auto &data = dc.sessions[index];
+	dc.lastSuccess = crl::now();
+	dc.stallActions = 0;
 	const auto overloaded = (timeAtRequestStart <= dc.lastSessionRemove)
 		|| (amountAtRequestStart > data.maxWaitedAmount);
 	const auto parts = amountAtRequestStart / kDownloadPartSize;
@@ -358,6 +375,38 @@ void DownloadManagerMtproto::removeSession(MTP::DcId dcId) {
 	api().instance().killSession(MTP::downloadDcId(dcId, index));
 
 	dc.lastSessionRemove = crl::now();
+}
+
+void DownloadManagerMtproto::checkStalled() {
+	const auto now = crl::now();
+	for (auto &[dcId, dc] : _balanceData) {
+		if (dc.totalRequested <= 0) {
+			continue;
+		}
+		const auto reference = std::max({
+			dc.pendingSince,
+			dc.lastSuccess,
+			dc.lastStallAction,
+		});
+		const auto backoff = std::min(1 << dc.stallActions, kStallMaxBackoff);
+		if (!reference || now - reference < kStallTimeout * backoff) {
+			continue;
+		}
+		dc.lastStallAction = now;
+		++dc.stallActions;
+		LOG(("Download Warning: dc %1 has %2 bytes requested and no part "
+			"completed for %3 ms, restarting its connections (attempt %4)."
+			).arg(dcId
+			).arg(dc.totalRequested
+			).arg(now - reference
+			).arg(dc.stallActions));
+		auto &instance = api().instance();
+		if (dc.stallActions >= kStallReInitAfterActions) {
+			instance.reInitConnection(dcId);
+		} else {
+			instance.restart(MTP::downloadDcId(dcId, 0));
+		}
+	}
 }
 
 void DownloadManagerMtproto::killSessionsSchedule(MTP::DcId dcId) {

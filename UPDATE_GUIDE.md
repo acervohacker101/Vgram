@@ -58,6 +58,32 @@ git commit -m "merge: update from AyuGram upstream"
 git push origin dev
 ```
 
+
+## Passo extra desde a 7.2.9 - submodulos e tlottie (Rust)
+
+Depois do merge, atualize os submodulos que mudaram e reconfigure o cmake:
+
+```bash
+git submodule sync
+git submodule update --init --recursive
+```
+
+A partir da 7.2.9 o `lib_lottie` depende do **tlottie** (biblioteca Rust) no lugar do `rlottie`.
+No Windows o cmake espera `D:\TBuild\Libraries\win64	lottie\out\lib	lottie.lib` e `out\include	lottie.h`.
+Para gerar (uma unica vez, ou quando `prepare.py` mudar a revisao):
+
+```bash
+git -C D:/TBuild/Libraries/win64/patches fetch && git -C D:/TBuild/Libraries/win64/patches checkout <rev do prepare.py>
+git clone https://github.com/dkaraush/tlottie.git D:/TBuild/Libraries/win64/tlottie
+git -C D:/TBuild/Libraries/win64/tlottie checkout <rev do prepare.py>
+git -C D:/TBuild/Libraries/win64/tlottie apply ../patches/tlottie.patch
+cd D:/TBuild/Libraries/win64/tlottie && cargo rustc --lib --release --locked --features c-api --crate-type staticlib --target x86_64-pc-windows-msvc --config "target.x86_64-pc-windows-msvc.rustflags=['-C','target-feature=+crt-static']"
+mkdir -p out/lib out/include && cp target/x86_64-pc-windows-msvc/release/tlottie.lib out/lib/ && cp include/tlottie.h out/include/
+```
+
+Depois: `cmake -S D:/TBuild/tdesktop -B D:/TBuild/tdesktop/out` e o build normal.
+Arquivos do upstream que o Vgram agora tambem toca: `storage/download_manager_mtproto.cpp/.h` (watchdog de downloads).
+
 ## Arquivos com maior chance de conflito
 
 Estes são os arquivos do AyuGram que o Vgram modifica. Ao fazer merge, preste atenção especial neles:

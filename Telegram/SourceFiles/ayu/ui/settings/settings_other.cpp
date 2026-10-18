@@ -41,6 +41,7 @@
 #include "data/data_user.h"
 #include "history/history.h"
 #include "main/main_session.h"
+#include "mtproto/mtp_instance.h"
 
 #include <QDesktopServices>
 #include <QFileDialog>
@@ -696,6 +697,24 @@ void BuildOtherThings(SectionBuilder &builder) {
 		},
 	});
 	builder.addSkip();
+	builder.addButton({
+		.id = u"ayu/reconnectMedia"_q,
+		.title = rpl::single(u"Reconnect & resume downloads"_q),
+		.icon = { &st::menuIconRestore },
+		.onClick = [=] {
+			// Vgram: one-click recovery for stuck media connections.
+			// Re-initializes every datacenter connection of this account
+			// (main, upload and download sessions); pending downloads are
+			// resent automatically once the sessions are back.
+			auto &instance = controller->session().mtp();
+			for (auto dcId = 1; dcId <= 5; ++dcId) {
+				instance.reInitConnection(dcId);
+			}
+			instance.restart();
+			controller->showToast(
+				u"Reconnecting to Telegram, downloads will resume."_q);
+		},
+	});
 	builder.addButton({
 		.id = u"ayu/resetSettings"_q,
 		.title = tr::ayu_ResetSettings(),
