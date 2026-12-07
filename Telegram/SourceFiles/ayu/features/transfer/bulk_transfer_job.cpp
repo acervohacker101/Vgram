@@ -88,6 +88,17 @@ void JobLogClose() {
 	return false;
 }
 
+// Data::Session is main-thread only; look peers up there.
+[[nodiscard]] PeerData *PeerOnMain(
+		not_null<Main::Session*> owner,
+		PeerId peerId) {
+	auto result = (PeerData*)nullptr;
+	crl::on_main_sync([&] {
+		result = owner->data().peerLoaded(peerId);
+	});
+	return result;
+}
+
 void SetStep(std::shared_ptr<BulkJob> job, const QString &step) {
 	auto lock = std::lock_guard(job->mutex);
 	job->currentStep = step;
@@ -390,7 +401,7 @@ void RunJob(
 
 		// Preflight once, on the first chat this account created.
 		for (const auto &item : job->items) {
-			const auto peer = owner->data().peerLoaded(item.peerId);
+			const auto peer = PeerOnMain(owner, item.peerId);
 			if (!peer || !IsCreator(peer)) {
 				continue;
 			}
@@ -423,7 +434,7 @@ void RunJob(
 			job->currentIndex = i;
 			AyuBulkForward::WaitWhilePaused(job->paused, job->stopRequested);
 
-			const auto source = owner->data().peerLoaded(peerId);
+			const auto source = PeerOnMain(owner, peerId);
 			if (!source) {
 				SetStatus(job, i, ItemStatus::Failed,
 					u"Chat not found in this account."_q, onChanged);
@@ -437,7 +448,7 @@ void RunJob(
 					|| (status == ItemStatus::Joining)
 					|| (status == ItemStatus::Transferring);
 				if (resumable) {
-					peerToTransfer = owner->data().peerLoaded(copyPeerId);
+					peerToTransfer = PeerOnMain(owner, copyPeerId);
 					if (!peerToTransfer) {
 						SetStatus(job, i, ItemStatus::Failed,
 							u"Copy not found; cannot resume."_q, onChanged);
