@@ -82,4 +82,12 @@ void AddVerifySyncAction(PeerData *peerData,
 						 not_null<Window::SessionController*> sessionController,
 						 const Window::PeerMenuCallback &addCallback);
 
+void AddTransferOwnershipAction(PeerData *peerData,
+								not_null<Window::SessionController*> sessionController,
+								const Window::PeerMenuCallback &addCallback);
+
+void AddCloneToAccountAction(PeerData *peerData,
+							 not_null<Window::SessionController*> sessionController,
+							 const Window::PeerMenuCallback &addCallback);
+
 }

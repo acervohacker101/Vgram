@@ -132,6 +132,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/transfer/bulk_transfer_ui.h"
+#include "base/call_delayed.h"
 
 
 namespace Window {
@@ -1797,6 +1799,11 @@ SessionController::SessionController(
 		}).send();
 	});
 #endif
+
+	// Vgram: offer to resume an interrupted bulk ownership-transfer job.
+	base::call_delayed(5000, this, [=] {
+		VgramTransfer::MaybeOfferResume(this);
+	});
 }
 
 bool SessionController::skipNonPremiumLimitToast(bool download) const {

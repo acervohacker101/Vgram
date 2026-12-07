@@ -7,6 +7,7 @@
 #include "ayu/ui/settings/settings_other.h"
 
 #include "ayu/features/vps/vps_ui.h"
+#include "ayu/features/transfer/bulk_transfer_ui.h"
 
 #include "lang_auto.h"
 #include "ayu/ayu_settings.h"
@@ -694,6 +695,19 @@ void BuildOtherThings(SectionBuilder &builder) {
 		.icon = { &st::menuIconInvite },
 		.onClick = [=] {
 			DoImportBackup(controller);
+		},
+	});
+	builder.addButton({
+		.id = u"ayu/bulkTransfer"_q,
+		.title = rpl::single(u"Transfer / clone groups in bulk..."_q),
+		.icon = { &st::menuIconInvite },
+		.onClick = [=] {
+			// Vgram: transfer ownership of (or clone and transfer) many
+			// groups/channels to another account logged in this Vgram.
+			VgramTransfer::ShowBulkTransferBox(
+				controller,
+				nullptr,
+				VgramTransfer::JobMode::Transfer);
 		},
 	});
 	builder.addSkip();

@@ -1926,6 +1926,8 @@ void Filler::fillContextMenuActions() {
 	AyuUi::AddSyncGroupAction(_peer, _controller, _addAction);
 	AyuUi::AddSyncNowAction(_peer, _controller, _addAction);
 	AyuUi::AddVerifySyncAction(_peer, _controller, _addAction);
+	AyuUi::AddTransferOwnershipAction(_peer, _controller, _addAction);
+	AyuUi::AddCloneToAccountAction(_peer, _controller, _addAction);
 	addBanFromChannel();
 	addClearHistory();
 	AyuUi::AddDeleteOwnMessagesAction(_peer, _topic, _controller, _addAction);
@@ -1948,6 +1950,8 @@ void Filler::fillHistoryActions() {
 	AyuUi::AddSyncGroupAction(_peer, _controller, _addAction);
 	AyuUi::AddSyncNowAction(_peer, _controller, _addAction);
 	AyuUi::AddVerifySyncAction(_peer, _controller, _addAction);
+	AyuUi::AddTransferOwnershipAction(_peer, _controller, _addAction);
+	AyuUi::AddCloneToAccountAction(_peer, _controller, _addAction);
 	addViewAsTopics();
 	addManageChat();
 	addStoryArchive();

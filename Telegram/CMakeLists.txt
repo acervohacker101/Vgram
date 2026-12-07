@@ -245,6 +245,12 @@ set(ayugram_files
         ayu/features/sync/sync_manager.h
         ayu/features/sync/sync_hooks.cpp
         ayu/features/sync/sync_hooks.h
+        ayu/features/transfer/ownership_transfer.cpp
+        ayu/features/transfer/ownership_transfer.h
+        ayu/features/transfer/bulk_transfer_job.cpp
+        ayu/features/transfer/bulk_transfer_job.h
+        ayu/features/transfer/bulk_transfer_ui.cpp
+        ayu/features/transfer/bulk_transfer_ui.h
         ayu/features/translator/ayu_translator.cpp
         ayu/features/translator/ayu_translator.h
         ayu/features/translator/ayu_translate_provider.cpp

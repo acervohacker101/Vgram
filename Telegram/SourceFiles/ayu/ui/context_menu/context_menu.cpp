@@ -19,6 +19,7 @@
 #include "ayu/features/members/member_tools.h"
 #include "ayu/features/sync/sync_hooks.h"
 #include "ayu/features/sync/sync_manager.h"
+#include "ayu/features/transfer/bulk_transfer_ui.h"
 #include "ayu/features/forward/ayu_forward_rich.h"
 #include "ayu/ui/context_menu/menu_item_subtext.h"
 #include "ayu/ui/message_history/history_section.h"
@@ -1162,6 +1163,58 @@ void AddVerifySyncAction(PeerData *peerData,
 				peerData);
 		},
 		&st::menuIconLink);
+}
+
+void AddTransferOwnershipAction(PeerData *peerData,
+								not_null<Window::SessionController*> sessionController,
+								const Window::PeerMenuCallback &addCallback) {
+	if (!peerData) {
+		return;
+	}
+	const auto channel = peerData->asChannel();
+	const auto chat = peerData->asChat();
+	const auto creator = (channel && channel->amCreator())
+		|| (chat && chat->amCreator());
+	if (!creator
+		|| !VgramTransfer::HasOtherAccounts(&sessionController->session())) {
+		return;
+	}
+
+	addCallback(
+		u"Transfer ownership to account..."_q,
+		[=] {
+			VgramTransfer::ShowBulkTransferBox(
+				sessionController,
+				peerData,
+				VgramTransfer::JobMode::Transfer);
+		},
+		&st::menuIconInvite);
+}
+
+void AddCloneToAccountAction(PeerData *peerData,
+							 not_null<Window::SessionController*> sessionController,
+							 const Window::PeerMenuCallback &addCallback) {
+	if (!peerData) {
+		return;
+	}
+	const auto channel = peerData->asChannel();
+	const auto chat = peerData->asChat();
+	const auto member = (channel && channel->amIn())
+		|| (chat && chat->amIn());
+	if (!member
+		|| !VgramTransfer::HasOtherAccounts(&sessionController->session())) {
+		return;
+	}
+
+	addCallback(
+		u"Clone to account..."_q,
+		[=] {
+			VgramTransfer::ShowBulkTransferBox(
+				sessionController,
+				peerData,
+				VgramTransfer::JobMode::CloneAndTransfer);
+		},
+		&st::menuIconCopy);
 }
 
 } // namespace AyuUi
