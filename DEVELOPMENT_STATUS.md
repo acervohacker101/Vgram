@@ -449,3 +449,30 @@ contas o consumo de memoria/sockets cresce proporcionalmente.
 11. **[MEDIO] Populacao do message ID mapping no sync forward** - Para que sync de edicao funcione, precisa chamar `storeMessageMapping()` apos cada forward
 12. **[BAIXO] Score da conta** - Mostrar flags/status da conta no perfil
 13. **[BAIXO] Buscar invite links para grupos privados onde usuario e admin** - Usar `messages.getExportedChatInvites` no backup
+
+---
+
+## 7. TRANSFERÊNCIA DE PROPRIEDADE E CLONAGEM PARA OUTRA CONTA (2026-12-07)
+
+### Arquivos criados:
+- `Telegram/SourceFiles/ayu/features/transfer/ownership_transfer.{h,cpp}` - pré-checagem, convite cruzado entre contas, SRP + `messages.editChatCreator`, cópia de foto e permissões
+- `Telegram/SourceFiles/ayu/features/transfer/bulk_transfer_job.{h,cpp}` - job em massa retomável (JSON), pipeline clone -> join -> transfer
+- `Telegram/SourceFiles/ayu/features/transfer/bulk_transfer_ui.{h,cpp}` - caixa de seleção, janela de progresso, oferta de retomada
+- `bulk_forward.{h,cpp}` refatorado: `CloneGroupCore` (clone sem UI) reutilizado pelo job
+
+### Como funciona:
+1. Clique direito em grupo/canal -> "Transfer ownership to account..." (só criador) ou "Clone to account..." (qualquer membro). Ou Vgram Preferences > Other -> "Transfer / clone groups in bulk...".
+2. Caixa: conta destino (outras contas logadas no Vgram), modo, opções de clone (ocultar remetente, traduzir), lista de chats com busca e "Select all visible", senha 2FA da conta atual.
+3. Por item: [clone na conta atual + foto + permissões] -> conta atual exporta link de convite e a sessão da conta destino entra -> `account.getPassword` + SRP + `messages.editChatCreator`. A conta atual continua admin.
+4. Janela de progresso não modal com status por item, Pause/Stop. Log em `Desktop/vgram_bulk_transfer.log`.
+5. Job salvo em `%APPDATA%/.../vgram_bulk_job_<userId>.json`; ao reabrir o Vgram, oferece "Resume" (pede a senha de novo). Senha nunca vai para disco.
+
+### Limites conhecidos:
+- Telegram exige 2FA ativa há 7+ dias e sessão logada há 24h+ na conta doadora (`PASSWORD_TOO_FRESH_X` / `SESSION_TOO_FRESH_X` são mostrados com o prazo).
+- Grupos básicos (não supergrupo) não são migrados automaticamente; a transferência falha com "Basic group: convert to supergroup first."
+- Erros por item que não abortam o job: `CHANNELS_ADMIN_PUBLIC_TOO_MUCH`, `ADMINS_TOO_MUCH`, `CHANNELS_TOO_MUCH`, `USER_PRIVACY_RESTRICTED`.
+- Senha errada aborta o job no primeiro item (no modo clone, a primeira cópia já terá sido criada e fica registrada no job).
+
+### Spec e plano:
+- `docs/superpowers/specs/2026-12-07-bulk-ownership-transfer-design.md`
+- `docs/superpowers/plans/2026-12-07-bulk-ownership-transfer.md`
