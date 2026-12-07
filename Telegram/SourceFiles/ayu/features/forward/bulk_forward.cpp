@@ -119,75 +119,6 @@ void CloneLogClose() {
 constexpr auto kMaxRetries = 3;
 constexpr auto kRetryDelayMs = 3000;
 
-struct TopicInfo {
-	MsgId rootId;
-	QString title;
-	int32 iconColor = 0;
-	uint64 iconEmojiId = 0;
-};
-
-struct DuplicateState {
-	// Topic enumeration results.
-	std::vector<TopicInfo> topics;
-	std::vector<int> topicMessageCounts;
-	int generalTopicMessages = 0;
-
-	// Progress atomics (cross-thread safe).
-	std::atomic<int> totalTopics = 0;
-	std::atomic<int> enumeratedTopics = 0;
-	std::atomic<bool> enumerationDone = false;
-
-	std::atomic<int> totalMessages = 0;
-	std::atomic<int> sentMessages = 0;
-	std::atomic<int> skippedMessages = 0;
-	std::atomic<int> processedTopics = 0;
-	std::atomic<int64_t> startTimeMs = 0;
-
-	std::atomic<bool> stopRequested = false;
-	std::atomic<bool> paused = false;
-	std::atomic<bool> running = false;
-
-	// Translation: empty = no translation.
-	QString translateLang;
-
-	// Topic selection: when filtered, only these source roots are cloned.
-	bool topicsFiltered = false;
-	base::flat_set<MsgId> selectedTopicRoots;
-
-	enum class Phase {
-		Enumerating,
-		CreatingGroup,
-		CreatingTopics,
-		Forwarding,
-		Verifying,
-		Finished,
-		Failed,
-	};
-	std::atomic<Phase> phase = Phase::Enumerating;
-
-	// Current topic name for progress display.
-	std::mutex currentTopicMutex;
-	QString currentTopicName;
-
-	// File currently streamed in memory (restricted sources).
-	std::mutex fileMutex;
-	AyuCopy::FileProgress file;
-
-	// Verification results.
-	struct VerifyResult {
-		int srcTopics = 0;
-		int dstTopics = 0;
-		int srcMessages = 0;
-		int dstMessages = 0;
-		std::vector<QString> missingTopics;
-		std::vector<std::tuple<QString, int, int>> topicDiffs;
-		// tuple: (topicName, srcCount, dstCount)
-	};
-	std::mutex verifyMutex;
-	VerifyResult verifyResult;
-	std::atomic<bool> verifyDone = false;
-};
-
 // ============================================================
 // Simple progress bar widget.
 // ============================================================
@@ -232,6 +163,8 @@ private:
 	float64 _value = 0.0;
 };
 
+} // namespace
+
 // ============================================================
 // Wait while paused, checking for stop.
 // ============================================================
@@ -242,6 +175,8 @@ void WaitWhilePaused(
 		std::this_thread::sleep_for(std::chrono::milliseconds(300));
 	}
 }
+
+namespace {
 
 // ============================================================
 // Load one page of message IDs from MTPmessages_Search.
@@ -919,6 +854,8 @@ PeerData *CreateChannelSync(
 	return *created;
 }
 
+} // namespace
+
 // ============================================================
 // Enumerate: count topics and messages before cloning.
 // ============================================================
@@ -1070,6 +1007,8 @@ QString BuildProgressText(const std::shared_ptr<DuplicateState> &state) {
 	return text;
 }
 
+namespace {
+
 // ============================================================
 // Post-clone verification: compare source vs destination.
 // ============================================================
@@ -1206,18 +1145,20 @@ void VerifyClone(
 	state->verifyDone = true;
 }
 
+} // namespace
+
 // ============================================================
 // Main cloning implementation.
 // Uses LoadAndForwardMessages to avoid memory eviction.
 // ============================================================
-void DuplicateGroupImpl(
-		not_null<Window::SessionController*> controller,
+PeerData *CloneGroupCore(
+		not_null<Main::Session*> session,
 		not_null<PeerData*> sourcePeer,
 		std::shared_ptr<DuplicateState> state,
 		Data::ForwardOptions options) {
 	CloneLogOpen();
 	CloneLog(u"========================================="_q);
-	CloneLog(u"DuplicateGroupImpl START"_q);
+	CloneLog(u"CloneGroupCore START"_q);
 	CloneLog(u"Source: %1 (id=%2)"_q
 		.arg(sourcePeer->name())
 		.arg(sourcePeer->id.value));
@@ -1236,7 +1177,6 @@ void DuplicateGroupImpl(
 		.arg(state->totalTopics.load()));
 	CloneLog(u"========================================="_q);
 
-	const auto session = &controller->session();
 	const auto channel = sourcePeer->asChannel();
 	const auto isMegagroup = channel && channel->isMegagroup();
 	const auto isForum = channel && channel->isForum();
@@ -1263,10 +1203,7 @@ void DuplicateGroupImpl(
 		CloneLogClose();
 		state->phase = DuplicateState::Phase::Failed;
 		state->running = false;
-		crl::on_main([=] {
-			controller->showToast(u"Failed to create group."_q);
-		});
-		return;
+		return nullptr;
 	}
 
 	CloneLog(u"Group created: id=%1"_q.arg(newPeer->id.value));
@@ -1413,11 +1350,29 @@ void DuplicateGroupImpl(
 		state->phase = DuplicateState::Phase::Finished;
 	}
 	state->running = false;
+	return newPeer;
+}
 
+namespace {
+
+// Same-account "Duplicate group": clone, then toast and open the copy.
+void DuplicateGroupImpl(
+		not_null<Window::SessionController*> controller,
+		not_null<PeerData*> sourcePeer,
+		std::shared_ptr<DuplicateState> state,
+		Data::ForwardOptions options) {
+	const auto newPeer = CloneGroupCore(
+		&controller->session(),
+		sourcePeer,
+		state,
+		options);
 	crl::on_main([=] {
+		if (!newPeer) {
+			controller->showToast(u"Failed to create group."_q);
+			return;
+		}
 		const auto sent = state->sentMessages.load();
 		const auto skipped = state->skippedMessages.load();
-
 		if (state->stopRequested) {
 			controller->showToast(
 				u"Cloning cancelled. %1 messages forwarded."_q
@@ -1430,7 +1385,6 @@ void DuplicateGroupImpl(
 			}
 			controller->showToast(msg);
 		}
-
 		controller->showPeerHistory(
 			newPeer,
 			Window::SectionShow::Way::Forward);
