@@ -1,3 +1,11 @@
+7.2.10 (08.12.26)
+
+- Vgram: transfer ownership of groups/channels to another logged-in account.
+- Vgram: clone groups/channels directly into another logged-in account.
+- Vgram: bulk transfer/clone with pause and resume (Preferences > Other).
+- Honor "hide similar channels" in search (AyuGram fix).
+- App name, %APPDATA% folder, tray and notifications now say Vgram Desktop.
+
 7.2.9 (16.09.26)
 
 - Fix some tlottie incorrect renderings.

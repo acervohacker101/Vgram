@@ -26,7 +26,7 @@ constexpr auto AppNameOld = "AyuGram for Windows"_cs;
 // it must never pick up a real AyuGram Desktop installation.
 constexpr auto AppName = "Vgram Desktop"_cs;
 constexpr auto AppFile = "Vgram"_cs; // Startup-folder shortcut name
-constexpr auto AppVersion = 7002009;
-constexpr auto AppVersionStr = "7.2.9";
+constexpr auto AppVersion = 7002010;
+constexpr auto AppVersionStr = "7.2.10";
 constexpr auto AppBetaVersion = false;
 constexpr auto AppAlphaVersion = TDESKTOP_ALPHA_VERSION;
