@@ -305,7 +305,7 @@ StepResult EnsureTargetIsMemberSync(
 			// The request update normally brings the user into the
 			// owner's data; load participants anyway to be safe.
 			std::this_thread::sleep_for(std::chrono::seconds(2));
-			LoadTargetUserSync(owner, peer, targetUserId);
+			std::ignore = LoadTargetUserSync(owner, peer, targetUserId);
 			auto approved = std::make_shared<StepResult>();
 			auto latch = std::make_shared<TimedCountDownLatch>(1);
 			crl::on_main([=] {
