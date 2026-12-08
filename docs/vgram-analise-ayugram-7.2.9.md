@@ -1,6 +1,6 @@
 # Vgram x AyuGram 7.2.9: análise de atualização (2026-12-07)
 
-Pergunta analisada: o pacote `C:\Users\vitor\Downloads\AyuGramDesktop-7.2.9`
+Pergunta analisada: o pacote `<Downloads>\AyuGramDesktop-7.2.9`
 traz algo que o Vgram precise incorporar, sem perder as features exclusivas
 do Vgram?
 
