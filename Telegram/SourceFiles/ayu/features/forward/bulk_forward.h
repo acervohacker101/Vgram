@@ -88,6 +88,11 @@ struct DuplicateState {
 	std::mutex verifyMutex;
 	VerifyResult verifyResult;
 	std::atomic<bool> verifyDone = false;
+
+	// MTP error type when creating the destination group failed
+	// (e.g. CHANNELS_TOO_MUCH); set on the main thread before the worker
+	// is released, read by the worker afterwards.
+	QString createError;
 };
 
 // Sleeps while `paused` is set, unless `stopRequested` becomes true.

@@ -813,7 +813,8 @@ PeerData *CreateChannelSync(
 		const QString &title,
 		const QString &about,
 		bool isMegagroup,
-		bool isForum) {
+		bool isForum,
+		QString *errorType = nullptr) {
 	auto latch = std::make_shared<TimedCountDownLatch>(1);
 	auto created = std::make_shared<PeerData*>(nullptr);
 
@@ -845,7 +846,10 @@ PeerData *CreateChannelSync(
 				}
 			}, [](const auto &) {});
 			latch->countDown();
-		}).fail([=](const MTP::Error &) {
+		}).fail([=](const MTP::Error &error) {
+			if (errorType) {
+				*errorType = error.type();
+			}
 			latch->countDown();
 		}).send();
 	});
@@ -1191,15 +1195,20 @@ PeerData *CloneGroupCore(
 	state->phase = DuplicateState::Phase::CreatingGroup;
 	CloneLog(u"Phase 1: Creating group '%1'..."_q.arg(title));
 
+	state->createError.clear();
 	const auto newPeer = CreateChannelSync(
 		session,
 		title,
 		about,
 		isMegagroup,
-		isForum);
+		isForum,
+		&state->createError);
 
 	if (!newPeer) {
-		CloneLog(u"FATAL: Failed to create group!"_q);
+		CloneLog(u"FATAL: Failed to create group! (%1)"_q.arg(
+			state->createError.isEmpty()
+				? u"no response"_q
+				: state->createError));
 		CloneLogClose();
 		state->phase = DuplicateState::Phase::Failed;
 		state->running = false;

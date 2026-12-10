@@ -172,7 +172,8 @@ void SetCopyPeer(std::shared_ptr<BulkJob> job, int index, PeerId copyId) {
 PeerData *CloneForJob(
 		std::shared_ptr<BulkJob> job,
 		not_null<Main::Session*> owner,
-		not_null<PeerData*> source) {
+		not_null<PeerData*> source,
+		QString *createError) {
 	auto state = std::make_shared<AyuBulkForward::DuplicateState>();
 	state->translateLang = job->translateTo;
 	state->paused = job->paused.load();
@@ -194,6 +195,9 @@ PeerData *CloneForJob(
 				? Data::ForwardOptions::NoSenderNames
 				: Data::ForwardOptions::PreserveInfo));
 		state->running = false;
+	}
+	if (createError) {
+		*createError = state->createError;
 	}
 	{
 		auto lock = std::lock_guard(job->mutex);
@@ -250,6 +254,7 @@ void SaveJob(const BulkJob &job) {
 		root[u"targetUserId"_q] = QString::number(job.targetUserId.bare);
 		root[u"hideSender"_q] = job.hideSender;
 		root[u"translateTo"_q] = job.translateTo;
+		root[u"leaveAfterTransfer"_q] = job.leaveAfterTransfer;
 		root[u"createdAt"_q] = double(job.createdAt);
 		for (const auto &item : job.items) {
 			auto object = QJsonObject();
@@ -299,6 +304,7 @@ std::shared_ptr<BulkJob> LoadJob(UserId ownerUserId) {
 		root[u"targetUserId"_q].toString().toULongLong());
 	job->hideSender = root[u"hideSender"_q].toBool();
 	job->translateTo = root[u"translateTo"_q].toString();
+	job->leaveAfterTransfer = root[u"leaveAfterTransfer"_q].toBool();
 	job->createdAt = int64(root[u"createdAt"_q].toDouble());
 	for (const auto &value : root[u"items"_q].toArray()) {
 		const auto object = value.toObject();
@@ -333,6 +339,7 @@ QString StatusText(ItemStatus status) {
 	case ItemStatus::Done: return u"Done"_q;
 	case ItemStatus::Skipped: return u"Skipped"_q;
 	case ItemStatus::Failed: return u"Failed"_q;
+	case ItemStatus::Leaving: return u"Leaving the chat..."_q;
 	}
 	return QString();
 }
@@ -443,10 +450,14 @@ void RunJob(
 
 			// 1. Clone (CloneAndTransfer only).
 			auto peerToTransfer = source;
+			// Leaving = the transfer already succeeded before a restart;
+			// only the final leave step is left to do.
+			const auto alreadyTransferred = (status == ItemStatus::Leaving);
 			if (clone) {
 				const auto resumable = (status == ItemStatus::CopyCreated)
 					|| (status == ItemStatus::Joining)
-					|| (status == ItemStatus::Transferring);
+					|| (status == ItemStatus::Transferring)
+					|| alreadyTransferred;
 				if (resumable) {
 					peerToTransfer = PeerOnMain(owner, copyPeerId);
 					if (!peerToTransfer) {
@@ -462,7 +473,12 @@ void RunJob(
 							"account; cloning again"_q.arg(i));
 					}
 					SetStatus(job, i, ItemStatus::Cloning, QString(), onChanged);
-					const auto copy = CloneForJob(job, owner, source);
+					auto createError = QString();
+					const auto copy = CloneForJob(
+						job,
+						owner,
+						source,
+						&createError);
 					if (copy) {
 						SetCopyPeer(job, i, copy->id);
 					}
@@ -471,8 +487,23 @@ void RunJob(
 						break;
 					}
 					if (!copy) {
+						if (createError == u"CHANNELS_TOO_MUCH"_q) {
+							// Nothing was created; every further item
+							// would fail the same way. Keep this one
+							// Pending so a resume retries it.
+							SetStatus(job, i, ItemStatus::Pending,
+								QString(), onChanged);
+							JobLog(u"[%1] stopping: %2"_q
+								.arg(i).arg(createError));
+							finish(DescribeTransferError(createError));
+							return;
+						}
 						SetStatus(job, i, ItemStatus::Failed,
-							u"Clone failed."_q, onChanged);
+							(createError.isEmpty()
+								? u"Clone failed."_q
+								: u"Clone failed: %1"_q.arg(
+									DescribeTransferError(createError))),
+							onChanged);
 						continue;
 					}
 					SetStatus(job, i, ItemStatus::CopyCreated, QString(),
@@ -486,54 +517,82 @@ void RunJob(
 				}
 			}
 
-			// 2. Target joins.
-			SetStatus(job, i, ItemStatus::Joining, QString(), onChanged);
-			SetStep(job, u"Inviting target account..."_q);
-			const auto joined = WithRetry(job, [&] {
-				return EnsureTargetIsMemberSync(owner, peerToTransfer, target);
-			});
-			if (!joined.ok) {
-				if (IsJobFatalError(joined.error)) {
-					finish(DescribeTransferError(joined.error));
-					return;
+			if (!alreadyTransferred) {
+				// 2. Target joins.
+				SetStatus(job, i, ItemStatus::Joining, QString(), onChanged);
+				SetStep(job, u"Inviting target account..."_q);
+				const auto joined = WithRetry(job, [&] {
+					return EnsureTargetIsMemberSync(
+						owner,
+						peerToTransfer,
+						target);
+				});
+				if (!joined.ok) {
+					if (IsJobFatalError(joined.error)) {
+						finish(DescribeTransferError(joined.error));
+						return;
+					}
+					SetStatus(job, i, ItemStatus::Failed,
+						u"Join failed: %1"_q.arg(
+							DescribeTransferError(joined.error)),
+						onChanged);
+					continue;
 				}
-				SetStatus(job, i, ItemStatus::Failed,
-					u"Join failed: %1"_q.arg(
-						DescribeTransferError(joined.error)),
+
+				// 3. Transfer.
+				SetStatus(job, i, ItemStatus::Transferring, QString(),
 					onChanged);
-				continue;
+				SetStep(job, u"Transferring ownership..."_q);
+				auto password = QString();
+				{
+					auto lock = std::lock_guard(job->mutex);
+					password = job->password;
+				}
+				const auto transferred = WithRetry(job, [&] {
+					return TransferOwnershipSync(
+						owner,
+						peerToTransfer,
+						target,
+						password);
+				});
+				password.fill(QChar(0));
+				password.clear();
+				if (!transferred.ok) {
+					const auto text = DescribeTransferError(
+						transferred.error);
+					if (IsJobFatalError(transferred.error)) {
+						SetStatus(job, i, ItemStatus::Failed,
+							(clone
+								? u"Copy created, transfer failed: %1"_q
+								: u"Transfer failed: %1"_q).arg(text),
+							onChanged);
+						finish(text);
+						return;
+					}
+					SetStatus(job, i, ItemStatus::Failed, text, onChanged);
+					continue;
+				}
 			}
 
-			// 3. Transfer.
-			SetStatus(job, i, ItemStatus::Transferring, QString(), onChanged);
-			SetStep(job, u"Transferring ownership..."_q);
-			auto password = QString();
-			{
-				auto lock = std::lock_guard(job->mutex);
-				password = job->password;
-			}
-			const auto transferred = WithRetry(job, [&] {
-				return TransferOwnershipSync(
-					owner,
-					peerToTransfer,
-					target,
-					password);
-			});
-			password.fill(QChar(0));
-			password.clear();
-			if (!transferred.ok) {
-				const auto text = DescribeTransferError(transferred.error);
-				if (IsJobFatalError(transferred.error)) {
-					SetStatus(job, i, ItemStatus::Failed,
-						(clone
-							? u"Copy created, transfer failed: %1"_q
-							: u"Transfer failed: %1"_q).arg(text),
+			// 4. Leave (optional): the chat now belongs to the target, so
+			// the owner account drops out and frees its slot.
+			if (job->leaveAfterTransfer) {
+				SetStatus(job, i, ItemStatus::Leaving, QString(), onChanged);
+				SetStep(job, u"Leaving the chat..."_q);
+				const auto left = WithRetry(job, [&] {
+					return LeaveChatSync(owner, peerToTransfer);
+				});
+				if (!left.ok) {
+					// The transfer itself succeeded; report, don't fail.
+					JobLog(u"[%1] leave failed: %2"_q
+						.arg(i).arg(left.error));
+					SetStatus(job, i, ItemStatus::Done,
+						u"transferred, but leaving failed: %1"_q.arg(
+							DescribeTransferError(left.error)),
 						onChanged);
-					finish(text);
-					return;
+					std::this_thread::sleep_for(kInterItemDelay);
+					continue;
 				}
-				SetStatus(job, i, ItemStatus::Failed, text, onChanged);
-				continue;
 			}
 			SetStatus(job, i, ItemStatus::Done, QString(), onChanged);
 			std::this_thread::sleep_for(kInterItemDelay);

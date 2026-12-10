@@ -535,6 +535,17 @@ void ShowBulkTransferBox(
 		}, box->lifetime());
 		cloneWrap->toggle(modeGroup->current() == 1, anim::type::instant);
 
+		// 3b. Leave after transferring: on by default in clone mode (no
+		// copy stays in this account, and its group slot is freed), off in
+		// transfer mode (the owner keeps the original as admin).
+		const auto leaveAfter = box->addRow(
+			object_ptr<Ui::Checkbox>(
+				box,
+				u"Leave the chat after transferring (nothing stays in "
+				"this account; frees a group/channel slot)"_q,
+				modeGroup->current() == 1,
+				st::defaultBoxCheckbox));
+
 		// 4. Search + select all + counter.
 		box->addRow(object_ptr<Ui::FlatLabel>(
 			box,
@@ -628,6 +639,9 @@ void ShowBulkTransferBox(
 		}, box->lifetime());
 		modeGroup->setChangedCallback([=](int value) {
 			cloneWrap->toggle(value == 1, anim::type::normal);
+			leaveAfter->setChecked(
+				value == 1,
+				Ui::Checkbox::NotifyAboutChange::DontNotify);
 			refreshList();
 		});
 		selectAll->checkedChanges(
@@ -689,6 +703,7 @@ void ShowBulkTransferBox(
 			job->translateTo = translateCheck->checked()
 				? language->current()
 				: QString();
+			job->leaveAfterTransfer = leaveAfter->checked();
 			job->createdAt = QDateTime::currentSecsSinceEpoch();
 			job->password = text;
 			SaveJob(*job);

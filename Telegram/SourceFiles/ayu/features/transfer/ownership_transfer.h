@@ -53,6 +53,14 @@ struct StepResult {
 	not_null<Main::Session*> target,
 	const QString &password);
 
+// The owner account leaves `peer` (channels.leaveChannel, or
+// messages.deleteChatUser for a basic group) and drops the dialog locally.
+// Used after a successful transfer so no copy stays in the owner account
+// and its group/channel slot is freed.
+[[nodiscard]] StepResult LeaveChatSync(
+	not_null<Main::Session*> owner,
+	not_null<PeerData*> peer);
+
 // Best effort: copies the chat photo and the default permissions from
 // `source` to `copy`. Failures are reported through `log` only.
 void CopyPhotoAndRightsSync(

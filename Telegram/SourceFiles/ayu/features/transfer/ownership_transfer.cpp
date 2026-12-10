@@ -150,7 +150,9 @@ QString DescribeTransferError(const QString &type) {
 	} else if (type == u"ADMINS_TOO_MUCH"_q) {
 		return u"Too many admins in this chat."_q;
 	} else if (type == u"CHANNELS_TOO_MUCH"_q) {
-		return u"Target is already in too many groups/channels."_q;
+		return u"Account is in too many groups/channels (Telegram limit: "
+			"500, or 1000 with Premium). Leave some chats, or enable "
+			"\"Leave the chat after transferring\"."_q;
 	} else if (type == u"CHAT_CREATOR_REQUIRED"_q) {
 		return u"Only the creator can transfer this chat."_q;
 	} else if (type == u"PARTICIPANT_MISSING"_q) {
@@ -405,6 +407,43 @@ StepResult TransferOwnershipSync(
 	});
 	if (!latch->await(kLatchTimeout)) {
 		return LocalFailure(u"Timed out transferring ownership."_q);
+	}
+	return *result;
+}
+
+StepResult LeaveChatSync(
+		not_null<Main::Session*> owner,
+		not_null<PeerData*> peer) {
+	auto result = std::make_shared<StepResult>();
+	auto latch = std::make_shared<TimedCountDownLatch>(1);
+	crl::on_main([=] {
+		const auto done = [=](const MTPUpdates &updates) {
+			owner->api().applyUpdates(updates);
+			owner->data().deleteConversationLocally(peer);
+			*result = Success();
+			latch->countDown();
+		};
+		const auto fail = [=](const MTP::Error &error) {
+			*result = FromError(error);
+			latch->countDown();
+		};
+		if (const auto channel = peer->asChannel()) {
+			owner->api().request(MTPchannels_LeaveChannel(
+				channel->inputChannel()
+			)).done(done).fail(fail).send();
+		} else if (const auto chat = peer->asChat()) {
+			owner->api().request(MTPmessages_DeleteChatUser(
+				MTP_flags(0),
+				chat->inputChat(),
+				owner->user()->inputUser()
+			)).done(done).fail(fail).send();
+		} else {
+			result->error = u"Not a group or channel."_q;
+			latch->countDown();
+		}
+	});
+	if (!latch->await(kLatchTimeout)) {
+		return LocalFailure(u"Timed out leaving the chat."_q);
 	}
 	return *result;
 }

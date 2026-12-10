@@ -26,6 +26,8 @@ enum class ItemStatus {
 	Done,
 	Skipped,
 	Failed,
+	Leaving, // transferred, owner is leaving the chat (appended: the
+	         // integer value is persisted in the job file)
 };
 
 struct JobItem {
@@ -45,6 +47,10 @@ struct BulkJob {
 	UserId targetUserId;
 	bool hideSender = false;
 	QString translateTo;
+	// After a successful transfer the owner leaves the chat (the copy, in
+	// CloneAndTransfer), so nothing stays in this account and its
+	// group/channel slot is freed.
+	bool leaveAfterTransfer = false;
 	int64 createdAt = 0;
 	std::vector<JobItem> items;
 
