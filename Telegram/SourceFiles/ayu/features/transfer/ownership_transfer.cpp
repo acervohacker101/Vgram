@@ -16,6 +16,8 @@
 #include "data/data_user.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
+#include "main/main_session.h"
+#include "mtproto/mtp_instance.h"
 #include "ui/image/image.h"
 
 #include <thread>
@@ -23,7 +25,18 @@
 namespace VgramTransfer {
 namespace {
 
-constexpr auto kLatchTimeout = std::chrono::minutes(5);
+// Plain API calls answer in seconds; a longer silence means the session's
+// connection stalled (seen with dc download connections restarting under
+// heavy auto-download). Give up early and reconnect, the job retries.
+constexpr auto kLatchTimeout = std::chrono::seconds(90);
+
+// Forces the session's MTProto connections to reconnect; pending requests
+// are re-sent by the MTP layer.
+void RestartMtp(not_null<Main::Session*> session) {
+	crl::on_main([=] {
+		session->mtp().restart();
+	});
+}
 constexpr auto kPhotoTimeout = std::chrono::minutes(2);
 
 [[nodiscard]] int ParseFloodWait(const QString &type) {
@@ -210,6 +223,7 @@ StepResult PreflightSync(
 		}).send();
 	});
 	if (!latch->await(kLatchTimeout)) {
+		RestartMtp(owner);
 		return LocalFailure(u"Timed out checking 2FA state."_q);
 	}
 	return *result;
@@ -268,6 +282,7 @@ StepResult EnsureTargetIsMemberSync(
 				}).send();
 			});
 			if (!latch->await(kLatchTimeout)) {
+				RestartMtp(owner);
 				return LocalFailure(u"Timed out exporting invite link."_q);
 			}
 		}
@@ -304,7 +319,9 @@ StepResult EnsureTargetIsMemberSync(
 				}).send();
 			});
 			if (!latch->await(kLatchTimeout)) {
-				return LocalFailure(u"Timed out joining with target."_q);
+				RestartMtp(target);
+				return LocalFailure(u"Timed out joining with target "
+					"(its connection stalled; reconnecting)."_q);
 			}
 		}
 		if (!imported->ok) {
@@ -339,6 +356,7 @@ StepResult EnsureTargetIsMemberSync(
 				}).send();
 			});
 			if (!latch->await(kLatchTimeout)) {
+				RestartMtp(owner);
 				return LocalFailure(u"Timed out approving join request."_q);
 			}
 			if (!approved->ok) {
@@ -406,6 +424,7 @@ StepResult TransferOwnershipSync(
 		}).send();
 	});
 	if (!latch->await(kLatchTimeout)) {
+		RestartMtp(owner);
 		return LocalFailure(u"Timed out transferring ownership."_q);
 	}
 	return *result;
@@ -443,6 +462,7 @@ StepResult LeaveChatSync(
 		}
 	});
 	if (!latch->await(kLatchTimeout)) {
+		RestartMtp(owner);
 		return LocalFailure(u"Timed out leaving the chat."_q);
 	}
 	return *result;
