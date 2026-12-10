@@ -192,9 +192,18 @@ StepResult PreflightSync(
 			latch->countDown();
 		}).fail([=](const MTP::Error &error) {
 			*result = FromError(error);
-			// Any error other than the fatal 2FA/session ones means the
-			// account is allowed to transfer (the empty user is rejected).
-			result->ok = !IsJobFatalError(result->error);
+			// Same rule as the official ChannelOwnershipTransfer /
+			// PrePasswordErrorBox: only "no 2FA" and "too fresh" block.
+			// The server answers the empty check with
+			// PASSWORD_HASH_INVALID when the account IS allowed to
+			// transfer (that is the "now send the real password" signal),
+			// so it must not be treated as a wrong password here.
+			const auto &type = result->error;
+			result->ok = !(type == u"PASSWORD_MISSING"_q
+				|| type.startsWith(u"PASSWORD_TOO_FRESH_"_q)
+				|| type.startsWith(u"SESSION_TOO_FRESH_"_q)
+				|| type.startsWith(u"AUTH_KEY_"_q)
+				|| type == u"SESSION_REVOKED"_q);
 			latch->countDown();
 		}).send();
 	});
