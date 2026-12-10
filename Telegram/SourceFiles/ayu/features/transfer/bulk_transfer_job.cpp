@@ -2,6 +2,7 @@
 #include "ayu/features/transfer/bulk_transfer_job.h"
 
 #include "ayu/features/transfer/ownership_transfer.h"
+#include "apiwrap.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_session.h"
@@ -102,6 +103,58 @@ void JobLogClose() {
 void SetStep(std::shared_ptr<BulkJob> job, const QString &step) {
 	auto lock = std::lock_guard(job->mutex);
 	job->currentStep = step;
+}
+
+// On a resume right after startup the chat list is still loading, so
+// peerLoaded() returns null for chats this account does have and every
+// item would fail with "Chat not found". Wait (nudging the dialogs
+// loader) until the pending chats are loaded, the list is fully loaded,
+// or two minutes pass.
+void WaitForPeersSync(
+		std::shared_ptr<BulkJob> job,
+		not_null<Main::Session*> owner) {
+	constexpr auto kMaxWait = std::chrono::seconds(120);
+	const auto started = std::chrono::steady_clock::now();
+	auto logged = false;
+	while (!job->stopRequested) {
+		auto missing = 0;
+		auto listLoaded = false;
+		crl::on_main_sync([&] {
+			{
+				auto lock = std::lock_guard(job->mutex);
+				for (const auto &item : job->items) {
+					if (!IsResolved(item.status)
+						&& !owner->data().peerLoaded(item.peerId)) {
+						++missing;
+					}
+				}
+			}
+			listLoaded = owner->data().chatsListLoaded();
+			if (missing > 0 && !listLoaded) {
+				owner->api().requestMoreDialogsIfNeeded();
+			}
+		});
+		if (!missing || listLoaded) {
+			if (logged) {
+				JobLog(u"chat list loaded, %1 chat(s) still missing"_q
+					.arg(missing));
+			}
+			return;
+		}
+		if (std::chrono::steady_clock::now() - started > kMaxWait) {
+			JobLog(u"gave up waiting for the chat list, %1 missing"_q
+				.arg(missing));
+			return;
+		}
+		if (!logged) {
+			JobLog(u"waiting for the chat list (%1 chats not loaded)"_q
+				.arg(missing));
+			logged = true;
+		}
+		SetStep(job, u"Waiting for the chat list to load (%1 pending)..."_q
+			.arg(missing));
+		std::this_thread::sleep_for(std::chrono::seconds(1));
+	}
 }
 
 void SetStatus(
@@ -405,6 +458,8 @@ void RunJob(
 			finish(u"Target account is not logged in."_q);
 			return;
 		}
+
+		WaitForPeersSync(job, owner);
 
 		// Preflight once, on the first chat this account created.
 		for (const auto &item : job->items) {
