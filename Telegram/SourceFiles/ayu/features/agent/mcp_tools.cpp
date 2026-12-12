@@ -41,6 +41,8 @@
 #include "storage/storage_media_prepare.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/text/text_utilities.h"
+
+#include <exception>
 #include "styles/style_boxes.h"
 
 #include <QtCore/QDateTime>
@@ -243,10 +245,22 @@ constexpr auto kChannelBase = int64(1000000000000);
 	return nullptr;
 }
 
-// Blocks the worker until `fn` ran on the main thread.
+// Blocks the worker until `fn` ran on the main thread. Exceptions thrown
+// by `fn` (ToolError etc.) are transported back and rethrown on the worker,
+// never left to escape the main thread's event loop.
 template <typename Fn>
 void OnMain(Fn &&fn) {
-	crl::on_main_sync(std::forward<Fn>(fn));
+	auto error = std::exception_ptr();
+	crl::on_main_sync([&] {
+		try {
+			fn();
+		} catch (...) {
+			error = std::current_exception();
+		}
+	});
+	if (error) {
+		std::rethrow_exception(error);
+	}
 }
 
 struct Ctx {
@@ -335,7 +349,20 @@ template <typename Request>
 	auto latch = std::make_shared<TimedCountDownLatch>(1);
 
 	crl::on_main([=] {
-		auto request = make();
+		auto request = std::optional<Request>();
+		try {
+			request = make();
+		} catch (const ToolError &error) {
+			auto lock = std::lock_guard(state->mutex);
+			state->result.error = error.text;
+			latch->countDown();
+			return;
+		} catch (const std::exception &error) {
+			auto lock = std::lock_guard(state->mutex);
+			state->result.error = QString::fromUtf8(error.what());
+			latch->countDown();
+			return;
+		}
 		if (!request) {
 			auto lock = std::lock_guard(state->mutex);
 			state->result.error = u"Chat not found in this account."_q;
@@ -351,7 +378,19 @@ template <typename Request>
 					return;
 				}
 			}
-			done(response);
+			try {
+				done(response);
+			} catch (const ToolError &error) {
+				auto lock = std::lock_guard(state->mutex);
+				state->result.error = error.text;
+				latch->countDown();
+				return;
+			} catch (const std::exception &error) {
+				auto lock = std::lock_guard(state->mutex);
+				state->result.error = QString::fromUtf8(error.what());
+				latch->countDown();
+				return;
+			}
 			auto lock = std::lock_guard(state->mutex);
 			state->result.ok = true;
 			latch->countDown();
