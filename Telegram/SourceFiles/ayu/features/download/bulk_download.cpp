@@ -40,7 +40,9 @@ constexpr auto kHistoryPageLimit = 100;
 constexpr auto kLanes = 2; // files downloaded at the same time
 constexpr auto kPollInterval = std::chrono::milliseconds(250);
 constexpr auto kPageTimeout = std::chrono::seconds(90);
-constexpr auto kStallTimeout = std::chrono::seconds(180);
+// A file may sit in Telegram's own download queue behind auto-downloads
+// before its first byte arrives, so give it a generous no-progress window.
+constexpr auto kStallTimeout = std::chrono::seconds(300);
 constexpr auto kFileAttempts = 2;
 constexpr auto kInterChatDelay = std::chrono::seconds(1);
 constexpr auto kMinFreeBytes = int64(100) * 1024 * 1024;
@@ -520,14 +522,11 @@ void ResolveFolders(std::shared_ptr<DownloadJob> job) {
 			return;
 		}
 		if (QFileInfo::exists(path)) {
-			// Same name, other size: a different file; keep both.
-			entry.fileName = WithSuffix(entry.fileName, entry.msgId);
-			path = QDir(typeDir).filePath(entry.fileName);
-			if (FileMatches(path, entry.expectedSize)) {
-				update([&](DownloadChat &c) { ++c.filesSkipped; });
-				JobLog(u"  skip    %1"_q.arg(entry.fileName));
-				return;
-			}
+			// Same name, other size: almost always a partial file left by
+			// a crash or power loss (a second message with the same name
+			// gets the msg id suffix above), so download it again.
+			JobLog(u"  replace %1 (size differs)"_q.arg(entry.fileName));
+			QFile::remove(path);
 		}
 		lane.entry = std::move(entry);
 		lane.path = path;

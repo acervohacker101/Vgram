@@ -465,7 +465,7 @@ contas o consumo de memoria/sockets cresce proporcionalmente.
 3. Por chat: pasta `<destino>\<nome do chat>\{Photos,Videos,Documents,Audio,Stickers}\`. Chats com o mesmo nome ganham sufixo ` (<peerId>)`. Histórico percorrido do mais novo ao mais antigo, 100 mensagens por página, fóruns inclusos (sem separar por tópico).
 4. Documentos usam o nome original; sem nome vira `video_<data>_<msgId>.mp4` etc.; fotos `photo_<data>_<msgId>.jpg`. Nome repetido na mesma pasta ganha `_<msgId>`.
 5. Arquivo já existente com o tamanho esperado é pulado ("skipped"): rodar de novo na mesma pasta continua de onde parou. Não há arquivo de job.
-6. Download pelo downloader do próprio Telegram (`DocumentData::save` para um caminho; `PhotoData::load` + bytes da `PhotoMedia`), então funciona em chats com encaminhamento bloqueado. 2 arquivos por vez, retentativa 1x, falha se 3 min sem progresso.
+6. Download pelo downloader do próprio Telegram (`DocumentData::save` para um caminho; `PhotoData::load` + bytes da `PhotoMedia`), então funciona em chats com encaminhamento bloqueado. 2 arquivos por vez, retentativa 1x, falha se 5 min sem progresso.
 7. Janela com Pause/Stop/Open folder. Log em `Desktop/vgram_bulk_download.log`. Disco com menos de 100 MB livres após uma falha aborta o job.
 
 ### Spec:

@@ -91,7 +91,8 @@ Para cada chat selecionado, em ordem:
 - A paginação do histórico ficou em `bulk_download.cpp` (`LoadPageSync`), sem mexer em `bulk_forward.cpp`, para não recompilar o clone.
 - Documentos sem nome ficam `<tipo>_<AAAA-MM-DD>_<msgId>.<ext>` (com a data, para ordenar), não só `<tipo>_<msgId>`.
 - Download de cada chat é página a página (baixa os arquivos de 100 mensagens, depois carrega as próximas 100), então o total de arquivos cresce durante o processo em vez de ser conhecido no início.
-- Timeout por arquivo é por estagnação (3 min sem progresso), não um teto fixo de 10 min, para não derrubar vídeos grandes.
+- Timeout por arquivo é por estagnação (5 min sem progresso), não um teto fixo de 10 min, para não derrubar vídeos grandes nem arquivos que esperam na fila do downloader do Telegram.
+- Arquivo existente com o mesmo nome e tamanho diferente é baixado de novo (quase sempre é um parcial de queda de energia ou crash); a colisão real de nomes entre mensagens recebe o sufixo `_<msgId>` já na primeira passagem.
 
 ## Testes manuais
 
