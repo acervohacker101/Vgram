@@ -6,6 +6,7 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ui/settings/settings_other.h"
 
+#include "ayu/features/agent/agent_ui.h"
 #include "ayu/features/backup/chat_backup_ui.h"
 #include "ayu/features/vps/vps_ui.h"
 #include "ayu/features/transfer/bulk_transfer_ui.h"
@@ -258,6 +259,17 @@ void BuildOtherThings(SectionBuilder &builder) {
 			// Vgram: save every photo/video/document of many groups and
 			// channels to disk, one folder per chat.
 			VgramDownload::ShowBulkDownloadBox(controller, nullptr);
+		},
+	});
+	builder.addButton({
+		.id = u"ayu/aiAgent"_q,
+		.title = rpl::single(u"AI agent (MCP server)..."_q),
+		.icon = { &st::menuIconBot },
+		.onClick = [=] {
+			// Vgram: lets Claude Code / Codex / an API runner control
+			// this account through a local MCP server; configures the
+			// sources to mine and the destination group.
+			VgramAgent::ShowAgentWindow(controller);
 		},
 	});
 	builder.addSkip();

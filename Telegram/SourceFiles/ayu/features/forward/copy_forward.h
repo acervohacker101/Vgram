@@ -9,6 +9,8 @@
 #include "data/data_msg_id.h"
 #include "ui/text/text_entity.h"
 
+#include <optional>
+
 class HistoryItem;
 class PeerData;
 
@@ -48,6 +50,9 @@ struct FileProgress {
 
 struct CopyOptions {
 	QString translateTo;
+	// Vgram agent: replaces every caption/text with this one (put on the
+	// first media unit; other texts are dropped). Skips translation.
+	std::optional<TextWithEntities> captionOverride;
 	bool dropCaptions = false;
 	bool allowDiskFallback = true;
 	Fn<bool()> cancelled;

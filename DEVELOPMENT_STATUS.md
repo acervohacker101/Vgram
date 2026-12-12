@@ -452,6 +452,55 @@ contas o consumo de memoria/sockets cresce proporcionalmente.
 
 ---
 
+## 10. AGENTE DE IA: SERVIDOR MCP EMBUTIDO + PROJETO vgram-agent (2026-12-12)
+
+**Objetivo:** deixar um agente de IA (Claude Code, Codex CLI, Claude Desktop ou
+um runner de API Anthropic/OpenAI) controlar a conta logada no Vgram para
+minerar conteúdo de grupos/canais de origem, traduzir para pt-BR e publicar nos
+tópicos certos do grupo de destino e nos clones, lembrando até onde já leu.
+
+**Arquivos:** `ayu/features/agent/{mcp_server,mcp_tools,agent_config,agent_ui}.*`,
+`tools/vgram-agent/**`, spec em `docs/superpowers/specs/2026-12-12-ai-agent-mcp-design.md`.
+
+**Como funciona:**
+- `VgramMcp::Server` (QTcpServer em 127.0.0.1:8765, HTTP/1.1 mínimo, JSON-RPC
+  do MCP "Streamable HTTP" com resposta JSON, sem SSE). Exige
+  `Authorization: Bearer <token>`; token gerado pelo Vgram e guardado em
+  `AyuSettings` (`mcpEnabled`, `mcpPort`, `mcpToken`). Ligado em
+  `AyuInfra::init` quando habilitado.
+- Cada `tools/call` roda em `crl::async` (serializado por mutex) e usa os
+  helpers síncronos (`Rpc<Request>` com latch + FLOOD_WAIT ≤120 s,
+  `crl::on_main_sync` para tocar nos dados da sessão). A resposta volta para a
+  thread principal e vai pelo socket.
+- 20 ferramentas: `list_accounts`, `get_agent_config`, `list_folders`,
+  `list_chats`, `get_chat_info`, `list_topics`, `get_messages` (after_id /
+  before_id / topic), `search_messages`, `analyze_chat`, `send_message`,
+  `copy_messages` (reusa `AyuCopy::CopyItemsSync`, nova opção
+  `captionOverride`), `forward_messages`, `download_media`, `send_file`,
+  `edit_message`, `delete_messages`, `mark_read`, `create_topic`,
+  `mark_mined`, `agent_note`.
+- `chat_id` no formato Bot API (`-100<id>` canais/supergrupos, `-<id>` grupos,
+  `<id>` usuários); `@username` também é aceito.
+- Config do agente por conta em `tdata/vgram_agent/<userId>.json`: origens
+  (com `last_mined_id` / `last_run_at`), destino, clones, idioma, modo
+  (copy/forward), instruções. `get_agent_config` calcula `new_since_cursor`
+  a partir do último id conhecido do chat.
+- Janela "AI agent (MCP server)..." em Preferences > Other: toggle/porta/token,
+  comandos prontos (Claude Code, Codex, `.mcp.json`), lista de origens com
+  busca, "Select all visible", botões por **pasta do Telegram** (marca todos os
+  chats da pasta), destino, clones, idioma, modo, instruções, Save.
+- Log de auditoria: `Desktop\vgram_agent.log` (toda chamada de ferramenta).
+
+**Projeto do agente (`tools/vgram-agent/`):** `CLAUDE.md` (regras: nunca ler
+o histórico inteiro, sempre `mark_mined`, checar `memory/seen.md`, limite de 40
+posts por execução), `.mcp.json`, `.claude/settings.json` (permite
+`mcp__vgram__*`), comandos `/mine`, `/analyze`, `/status`, `/learn`, pasta
+`memory/` (profile, rules, style, glossary, seen), `run_daily.ps1` para o
+Agendador do Windows e `api_runner/run.py` (loop de agente para API Anthropic
+ou OpenAI usando as mesmas ferramentas).
+
+**Status:** compila (syntax check); aguardando teste do usuário.
+
 ## 9. BACKUP/IMPORT DE GRUPOS E CANAIS SEM TRAVAR (2026-12-12)
 
 Substitui o `DoBackupGroups` / `DoImportBackup` de `settings_other.cpp` (seção 6).

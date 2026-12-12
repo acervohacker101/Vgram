@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__vgram__*",
+      "Read(./memory/**)",
+      "Edit(./memory/**)",
+      "Write(./memory/**)",
+      "Read(./logs/**)",
+      "Write(./logs/**)"
+    ]
+  },
+  "enableAllProjectMcpServers": true
+}

@@ -334,6 +334,9 @@ public:
 	[[nodiscard]] const QString &monoFont() const { return _monoFont.current(); }
 	[[nodiscard]] const QString &bulkDownloadDir() const { return _bulkDownloadDir.current(); }
 	[[nodiscard]] int bulkDownloadTypes() const { return _bulkDownloadTypes.current(); }
+	[[nodiscard]] bool mcpEnabled() const { return _mcpEnabled.current(); }
+	[[nodiscard]] int mcpPort() const { return _mcpPort.current(); }
+	[[nodiscard]] const QString &mcpToken() const { return _mcpToken.current(); }
 	[[nodiscard]] bool hideNotificationCounters() const { return _hideNotificationCounters.current(); }
 	[[nodiscard]] bool hideNotificationBadge() const { return _hideNotificationBadge.current(); }
 	[[nodiscard]] bool hideAllChatsFolder() const { return _hideAllChatsFolder.current(); }
@@ -424,6 +427,9 @@ public:
 	// Vgram: bulk media download (last destination folder and type mask).
 	void setBulkDownloadDir(const QString &val);
 	void setBulkDownloadTypes(int val);
+	void setMcpEnabled(bool val);
+	void setMcpPort(int val);
+	void setMcpToken(const QString &val);
 	void setHideNotificationCounters(bool val);
 	void setHideNotificationBadge(bool val);
 	void setHideAllChatsFolder(bool val);
@@ -697,6 +703,9 @@ private:
 	rpl::variable<QString> _monoFont;
 	rpl::variable<QString> _bulkDownloadDir;
 	rpl::variable<int> _bulkDownloadTypes = 15; // Photos|Videos|Documents|Audio
+	rpl::variable<bool> _mcpEnabled = false; // Vgram: local MCP server for AI agents
+	rpl::variable<int> _mcpPort = 8765;
+	rpl::variable<QString> _mcpToken;
 	rpl::variable<bool> _hideNotificationCounters = false;
 	rpl::variable<bool> _hideNotificationBadge = false;
 	rpl::variable<bool> _hideAllChatsFolder = false;

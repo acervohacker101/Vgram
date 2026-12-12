@@ -1401,6 +1401,35 @@ void Copier::log(const QString &text) const {
 }
 
 CopyResult Copier::run(std::vector<Entry> entries) {
+	if (_options.captionOverride) {
+		// One new caption for the whole batch: it goes on the first media
+		// entry (or on the first text entry when there is no media), every
+		// other text is dropped.
+		auto target = (Entry*)nullptr;
+		for (auto &entry : entries) {
+			if (entry.kind == Kind::Photo || entry.kind == Kind::Document) {
+				target = &entry;
+				break;
+			}
+		}
+		if (!target) {
+			for (auto &entry : entries) {
+				if (entry.kind == Kind::Text) {
+					target = &entry;
+					break;
+				}
+			}
+		}
+		for (auto &entry : entries) {
+			if (&entry == target) {
+				entry.text = *_options.captionOverride;
+			} else if (entry.kind == Kind::Text) {
+				entry.kind = Kind::Skip;
+			} else {
+				entry.text = TextWithEntities();
+			}
+		}
+	}
 	auto units = std::vector<Unit>();
 	for (auto &entry : entries) {
 		if (entry.kind == Kind::Skip) {
@@ -1445,6 +1474,9 @@ CopyResult Copier::run(std::vector<Entry> entries) {
 }
 
 void Copier::translate(Unit &unit) const {
+	if (_options.captionOverride) {
+		return;
+	}
 	for (auto &entry : unit) {
 		if (_options.dropCaptions && entry.kind != Kind::Text) {
 			entry.text = TextWithEntities();

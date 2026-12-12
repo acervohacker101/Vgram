@@ -259,6 +259,14 @@ set(ayugram_files
         ayu/features/backup/chat_backup.h
         ayu/features/backup/chat_backup_ui.cpp
         ayu/features/backup/chat_backup_ui.h
+        ayu/features/agent/agent_config.cpp
+        ayu/features/agent/agent_config.h
+        ayu/features/agent/agent_ui.cpp
+        ayu/features/agent/agent_ui.h
+        ayu/features/agent/mcp_server.cpp
+        ayu/features/agent/mcp_server.h
+        ayu/features/agent/mcp_tools.cpp
+        ayu/features/agent/mcp_tools.h
         ayu/features/translator/ayu_translator.cpp
         ayu/features/translator/ayu_translator.h
         ayu/features/translator/ayu_translate_provider.cpp

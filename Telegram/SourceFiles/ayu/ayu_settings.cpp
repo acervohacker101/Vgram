@@ -942,6 +942,24 @@ void AyuSettings::setBulkDownloadTypes(int val) {
 	save();
 }
 
+void AyuSettings::setMcpEnabled(bool val) {
+	if (_mcpEnabled.current() == val) return;
+	_mcpEnabled = val;
+	save();
+}
+
+void AyuSettings::setMcpPort(int val) {
+	if (_mcpPort.current() == val) return;
+	_mcpPort = val;
+	save();
+}
+
+void AyuSettings::setMcpToken(const QString &val) {
+	if (_mcpToken.current() == val) return;
+	_mcpToken = val;
+	save();
+}
+
 void AyuSettings::setHideNotificationCounters(bool val) {
 	if (_hideNotificationCounters.current() == val) return;
 	_hideNotificationCounters = val;
@@ -1158,6 +1176,9 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"monoFont", s._monoFont.current()},
 		{"bulkDownloadDir", s._bulkDownloadDir.current()},
 		{"bulkDownloadTypes", s._bulkDownloadTypes.current()},
+		{"mcpEnabled", s._mcpEnabled.current()},
+		{"mcpPort", s._mcpPort.current()},
+		{"mcpToken", s._mcpToken.current()},
 		{"hideNotificationCounters", s._hideNotificationCounters.current()},
 		{"hideNotificationBadge", s._hideNotificationBadge.current()},
 		{"hideAllChatsFolder", s._hideAllChatsFolder.current()},
@@ -1264,6 +1285,9 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._monoFont = j.value("monoFont", defaults._monoFont.current());
 	s._bulkDownloadDir = j.value("bulkDownloadDir", defaults._bulkDownloadDir.current());
 	s._bulkDownloadTypes = j.value("bulkDownloadTypes", defaults._bulkDownloadTypes.current());
+	s._mcpEnabled = j.value("mcpEnabled", defaults._mcpEnabled.current());
+	s._mcpPort = j.value("mcpPort", defaults._mcpPort.current());
+	s._mcpToken = j.value("mcpToken", defaults._mcpToken.current());
 	s._hideNotificationCounters = j.value("hideNotificationCounters", defaults._hideNotificationCounters.current());
 	s._hideNotificationBadge = j.value("hideNotificationBadge", defaults._hideNotificationBadge.current());
 	s._hideAllChatsFolder = j.value("hideAllChatsFolder", defaults._hideAllChatsFolder.current());

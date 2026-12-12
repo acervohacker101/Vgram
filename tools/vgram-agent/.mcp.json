@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "vgram": {
+      "type": "http",
+      "url": "http://127.0.0.1:8765/mcp",
+      "headers": { "Authorization": "Bearer ${VGRAM_MCP_TOKEN}" }
+    }
+  }
+}
