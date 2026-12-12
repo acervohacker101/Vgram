@@ -255,6 +255,10 @@ set(ayugram_files
         ayu/features/download/bulk_download.h
         ayu/features/download/bulk_download_ui.cpp
         ayu/features/download/bulk_download_ui.h
+        ayu/features/backup/chat_backup.cpp
+        ayu/features/backup/chat_backup.h
+        ayu/features/backup/chat_backup_ui.cpp
+        ayu/features/backup/chat_backup_ui.h
         ayu/features/translator/ayu_translator.cpp
         ayu/features/translator/ayu_translator.h
         ayu/features/translator/ayu_translate_provider.cpp

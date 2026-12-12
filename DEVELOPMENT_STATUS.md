@@ -452,6 +452,29 @@ contas o consumo de memoria/sockets cresce proporcionalmente.
 
 ---
 
+## 9. BACKUP/IMPORT DE GRUPOS E CANAIS SEM TRAVAR (2026-12-12)
+
+Substitui o `DoBackupGroups` / `DoImportBackup` de `settings_other.cpp` (seção 6).
+
+### Arquivos criados:
+- `Telegram/SourceFiles/ayu/features/backup/chat_backup.{h,cpp}` - namespace `VgramBackup`: `BackupJob`, `RunExportJob`, `RunImportJob`, `ReadBackupCsv`
+- `Telegram/SourceFiles/ayu/features/backup/chat_backup_ui.{h,cpp}` - caixas de seleção e janela de progresso (`BackupWindow`)
+
+### Por que travava:
+O backup antigo rodava na thread da UI: para cada chat privado disparava `channels.getParticipants` via `crl::on_main` e esperava o latch **na própria main thread**, então a resposta nunca chegava e cada chat congelava o Vgram por 10 s (e os admins nem eram salvos). O import rodava em `crl::async`, mas sem janela, sem Stop, com 1 min de espera por item e sem tratar FLOOD_WAIT.
+
+### Como funciona agora:
+1. **Backup** (Preferences > Other > "Backup Groups & Channels"): caixa com opção "Get or create invite links for private chats where I am admin" (padrão ligado), botão "Save to" (`Documents\vgram_backup_<data>.csv`), lista de chats com busca, "Select all visible" e contador (tudo marcado por padrão). Start abre a janela de progresso.
+2. Por chat (worker thread, `crl::async`): snapshot do peer na main thread -> público: link `t.me/<username>`; privado: se admin e sem link em cache, `messages.getExportedChatInvites` (link permanente do próprio usuário) e, se não houver, `messages.exportChatInvite` cria um; depois `channels.getParticipants(admins)` (dono primeiro). 400 ms entre chats.
+3. **Import** ("Import Backup"): diálogo de arquivo -> `ReadBackupCsv` (aceita aspas escapadas, `@` nos usernames, links `t.me/<nome>` como username) -> caixa com as entradas juntáveis (busca / select all) -> janela de progresso.
+4. Por entrada: username -> `contacts.resolveUsername`; se já é membro, **Skipped**; senão `channels.joinChannel`. Link -> `messages.checkChatInvite` (`chatInviteAlready` = Skipped) e `messages.importChatInvite`. Sem link mas com admins -> mensagem a até 5 admins pedindo link (5 s entre eles) -> **Request sent**. 3 s entre joins com contagem regressiva na janela.
+5. Erros mapeados: `USER_ALREADY_PARTICIPANT` = skipped; `INVITE_REQUEST_SENT` = request sent; `CHANNELS_TOO_MUCH` = para o job (fatal) com aviso; `INVITE_HASH_EXPIRED/INVALID`, `USERNAME_NOT_OCCUPIED`, `USERS_TOO_MUCH`, `CHANNEL_PRIVATE` = failed com motivo legível.
+6. Toda requisição passa por `SendSync` (timeout 20 s com cancelamento real; respostas atrasadas ignoradas) e `WithRetries` (FLOOD_WAIT até 15 min: espera o tempo pedido mostrando "Telegram asked to wait: N s left"; timeout: `mtp().restart()` e 1 retentativa).
+7. Janela: barra `%v/%m chats`, tempo decorrido, chat atual + passo, lista colorida (verde done, amarelo skipped/request sent, vermelho failed), Pause, Stop, Open folder, Close. Fechar a janela para o job.
+8. CSV mantém as colunas antigas (`type,title,username,invite_link,id,members,admin_usernames`), então backups antigos continuam importando. Log em `Desktop\vgram_backup.log`.
+
+---
+
 ## 8. DOWNLOAD EM MASSA DA MÍDIA DE GRUPOS E CANAIS (2026-12-12)
 
 ### Arquivos criados:
