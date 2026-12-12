@@ -332,6 +332,8 @@ public:
 	[[nodiscard]] bool showGhostToggleInTray() const { return _showGhostToggleInTray.current(); }
 	[[nodiscard]] bool showStreamerToggleInTray() const { return _showStreamerToggleInTray.current(); }
 	[[nodiscard]] const QString &monoFont() const { return _monoFont.current(); }
+	[[nodiscard]] const QString &bulkDownloadDir() const { return _bulkDownloadDir.current(); }
+	[[nodiscard]] int bulkDownloadTypes() const { return _bulkDownloadTypes.current(); }
 	[[nodiscard]] bool hideNotificationCounters() const { return _hideNotificationCounters.current(); }
 	[[nodiscard]] bool hideNotificationBadge() const { return _hideNotificationBadge.current(); }
 	[[nodiscard]] bool hideAllChatsFolder() const { return _hideAllChatsFolder.current(); }
@@ -419,6 +421,9 @@ public:
 	void setShowGhostToggleInTray(bool val);
 	void setShowStreamerToggleInTray(bool val);
 	void setMonoFont(const QString &val);
+	// Vgram: bulk media download (last destination folder and type mask).
+	void setBulkDownloadDir(const QString &val);
+	void setBulkDownloadTypes(int val);
 	void setHideNotificationCounters(bool val);
 	void setHideNotificationBadge(bool val);
 	void setHideAllChatsFolder(bool val);
@@ -690,6 +695,8 @@ private:
 	rpl::variable<bool> _showStreamerToggleInTray = false;
 	rpl::variable<bool> _hidePremiumStatuses = false;
 	rpl::variable<QString> _monoFont;
+	rpl::variable<QString> _bulkDownloadDir;
+	rpl::variable<int> _bulkDownloadTypes = 15; // Photos|Videos|Documents|Audio
 	rpl::variable<bool> _hideNotificationCounters = false;
 	rpl::variable<bool> _hideNotificationBadge = false;
 	rpl::variable<bool> _hideAllChatsFolder = false;

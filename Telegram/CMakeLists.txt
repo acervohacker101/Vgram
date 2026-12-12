@@ -251,6 +251,10 @@ set(ayugram_files
         ayu/features/transfer/bulk_transfer_job.h
         ayu/features/transfer/bulk_transfer_ui.cpp
         ayu/features/transfer/bulk_transfer_ui.h
+        ayu/features/download/bulk_download.cpp
+        ayu/features/download/bulk_download.h
+        ayu/features/download/bulk_download_ui.cpp
+        ayu/features/download/bulk_download_ui.h
         ayu/features/translator/ayu_translator.cpp
         ayu/features/translator/ayu_translator.h
         ayu/features/translator/ayu_translate_provider.cpp

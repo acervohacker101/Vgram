@@ -8,6 +8,7 @@
 
 #include "ayu/features/vps/vps_ui.h"
 #include "ayu/features/transfer/bulk_transfer_ui.h"
+#include "ayu/features/download/bulk_download_ui.h"
 
 #include "lang_auto.h"
 #include "ayu/ayu_settings.h"
@@ -708,6 +709,16 @@ void BuildOtherThings(SectionBuilder &builder) {
 				controller,
 				nullptr,
 				VgramTransfer::JobMode::Transfer);
+		},
+	});
+	builder.addButton({
+		.id = u"ayu/bulkDownload"_q,
+		.title = rpl::single(u"Download media from chats in bulk..."_q),
+		.icon = { &st::menuIconDownload },
+		.onClick = [=] {
+			// Vgram: save every photo/video/document of many groups and
+			// channels to disk, one folder per chat.
+			VgramDownload::ShowBulkDownloadBox(controller, nullptr);
 		},
 	});
 	builder.addSkip();

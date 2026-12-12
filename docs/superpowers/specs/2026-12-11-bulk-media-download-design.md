@@ -85,6 +85,14 @@ Para cada chat selecionado, em ordem:
 - Disco cheio → `save` falha; o chat é marcado Failed com "disk error" e o job para (não adianta continuar).
 - Nome de pasta/arquivo com emoji ou caracteres fora do Windows: saneados; emoji mantidos (NTFS aceita).
 
+## Desvios na implementação (2026-12-12)
+
+- Subpastas em inglês, como o resto da interface do Vgram: `Photos`, `Videos`, `Documents`, `Audio`, `Stickers`.
+- A paginação do histórico ficou em `bulk_download.cpp` (`LoadPageSync`), sem mexer em `bulk_forward.cpp`, para não recompilar o clone.
+- Documentos sem nome ficam `<tipo>_<AAAA-MM-DD>_<msgId>.<ext>` (com a data, para ordenar), não só `<tipo>_<msgId>`.
+- Download de cada chat é página a página (baixa os arquivos de 100 mensagens, depois carrega as próximas 100), então o total de arquivos cresce durante o processo em vez de ser conhecido no início.
+- Timeout por arquivo é por estagnação (3 min sem progresso), não um teto fixo de 10 min, para não derrubar vídeos grandes.
+
 ## Testes manuais
 
 1. Menu de contexto num canal pequeno com fotos, vídeos e PDFs → pasta com 4 subpastas e contagem batendo com a aba "Mídia compartilhada".

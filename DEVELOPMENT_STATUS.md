@@ -452,6 +452,25 @@ contas o consumo de memoria/sockets cresce proporcionalmente.
 
 ---
 
+## 8. DOWNLOAD EM MASSA DA MÍDIA DE GRUPOS E CANAIS (2026-12-12)
+
+### Arquivos criados:
+- `Telegram/SourceFiles/ayu/features/download/bulk_download.{h,cpp}` - modelo (`DownloadJob`, `DownloadChat`, máscara `MediaTypes`), paginação do histórico via `messages.search`, classificação por tipo, nomes de arquivo, 2 downloads em paralelo, log
+- `Telegram/SourceFiles/ayu/features/download/bulk_download_ui.{h,cpp}` - caixa de seleção (tipos, pasta, chats) e janela de progresso
+- `ayu_settings.{h,cpp}`: `bulkDownloadDir` (última pasta) e `bulkDownloadTypes` (máscara) persistidos em `ayu_settings.json`
+
+### Como funciona:
+1. Clique direito em grupo/canal -> "Download all media..." (qualquer membro), ou Vgram Preferences > Other -> "Download media from chats in bulk...".
+2. Caixa: tipos (Photos, Videos and GIFs, Documents, Audio and voice; Stickers desmarcado), pasta de destino (diálogo, lembra a última), lista de chats com busca e "Select all visible".
+3. Por chat: pasta `<destino>\<nome do chat>\{Photos,Videos,Documents,Audio,Stickers}\`. Chats com o mesmo nome ganham sufixo ` (<peerId>)`. Histórico percorrido do mais novo ao mais antigo, 100 mensagens por página, fóruns inclusos (sem separar por tópico).
+4. Documentos usam o nome original; sem nome vira `video_<data>_<msgId>.mp4` etc.; fotos `photo_<data>_<msgId>.jpg`. Nome repetido na mesma pasta ganha `_<msgId>`.
+5. Arquivo já existente com o tamanho esperado é pulado ("skipped"): rodar de novo na mesma pasta continua de onde parou. Não há arquivo de job.
+6. Download pelo downloader do próprio Telegram (`DocumentData::save` para um caminho; `PhotoData::load` + bytes da `PhotoMedia`), então funciona em chats com encaminhamento bloqueado. 2 arquivos por vez, retentativa 1x, falha se 3 min sem progresso.
+7. Janela com Pause/Stop/Open folder. Log em `Desktop/vgram_bulk_download.log`. Disco com menos de 100 MB livres após uma falha aborta o job.
+
+### Spec:
+- `docs/superpowers/specs/2026-12-11-bulk-media-download-design.md`
+
 ## 7. TRANSFERÊNCIA DE PROPRIEDADE E CLONAGEM PARA OUTRA CONTA (2026-12-07)
 
 ### Arquivos criados:

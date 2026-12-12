@@ -20,6 +20,7 @@
 #include "ayu/features/sync/sync_hooks.h"
 #include "ayu/features/sync/sync_manager.h"
 #include "ayu/features/transfer/bulk_transfer_ui.h"
+#include "ayu/features/download/bulk_download_ui.h"
 #include "ayu/features/forward/ayu_forward_rich.h"
 #include "ayu/ui/context_menu/menu_item_subtext.h"
 #include "ayu/ui/message_history/history_section.h"
@@ -1215,6 +1216,30 @@ void AddCloneToAccountAction(PeerData *peerData,
 				VgramTransfer::JobMode::CloneAndTransfer);
 		},
 		&st::menuIconCopy);
+}
+
+void AddDownloadAllMediaAction(PeerData *peerData,
+							   not_null<Window::SessionController*> sessionController,
+							   const Window::PeerMenuCallback &addCallback) {
+	if (!peerData) {
+		return;
+	}
+	// Vgram: groups and channels only, and only while a member (the
+	// history must be readable).
+	const auto channel = peerData->asChannel();
+	const auto chat = peerData->asChat();
+	const auto member = (channel && channel->amIn())
+		|| (chat && chat->amIn());
+	if (!member) {
+		return;
+	}
+
+	addCallback(
+		u"Download all media..."_q,
+		[=] {
+			VgramDownload::ShowBulkDownloadBox(sessionController, peerData);
+		},
+		&st::menuIconDownload);
 }
 
 } // namespace AyuUi

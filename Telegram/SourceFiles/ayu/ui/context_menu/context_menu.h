@@ -90,4 +90,8 @@ void AddCloneToAccountAction(PeerData *peerData,
 							 not_null<Window::SessionController*> sessionController,
 							 const Window::PeerMenuCallback &addCallback);
 
+void AddDownloadAllMediaAction(PeerData *peerData,
+							   not_null<Window::SessionController*> sessionController,
+							   const Window::PeerMenuCallback &addCallback);
+
 }
