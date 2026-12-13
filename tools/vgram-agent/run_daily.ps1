@@ -27,6 +27,16 @@ $log = Join-Path $PSScriptRoot "logs\run_$stamp.log"
 
 # --permission-mode acceptEdits lets the agent update memory/ files;
 # mcp__vgram__* is already allowed by .claude/settings.json.
+# Windows PowerShell turns redirected stderr lines into errors, so "Stop"
+# would abort the run on the first warning; Tee-Object would write UTF-16.
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+$ErrorActionPreference = "Continue"
 & claude -p $Command --permission-mode acceptEdits --output-format text 2>&1 |
-    Tee-Object -FilePath $log -Append
-"[$(Get-Date -Format 'yyyy-MM-dd_HH-mm')] finished" | Out-File $log -Append -Encoding utf8
+    ForEach-Object {
+        $line = "$_"
+        $line
+        $line | Out-File $log -Append -Encoding utf8
+    }
+$code = $LASTEXITCODE
+"[$(Get-Date -Format 'yyyy-MM-dd_HH-mm')] finished, exit code $code" | Out-File $log -Append -Encoding utf8
+exit $code

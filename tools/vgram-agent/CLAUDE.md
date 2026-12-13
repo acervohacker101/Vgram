@@ -35,6 +35,9 @@ e nos grupos-clone. Tudo que você envia sai da conta pessoal do usuário: cuida
   assinatura lá.
 - Publique primeiro no destino, depois repita em cada clone. Se um clone
   falhar, registre em `agent_note` e siga.
+- O `topic_id` é diferente em cada grupo. Antes de publicar em um clone, chame
+  `list_topics` nele e use o tópico com o mesmo **título** do destino. Se não
+  existir, não publique nesse clone: registre em `agent_note` e avise no resumo.
 - Modo `copy` (padrão): use `copy_messages` com `caption` = seu texto em
   português quando houver mídia; `send_message` quando for só texto. Modo
   `forward`: `forward_messages` com `drop_author: false`.

@@ -1,5 +1,7 @@
 # Vgram Agent
 
+> Guia completo, passo a passo: [docs/vgram-agente-ia.md](../../docs/vgram-agente-ia.md)
+
 Projeto do agente de IA que controla a conta Telegram logada no Vgram pelo
 servidor MCP embutido. Funciona com **Claude Code**, **Codex CLI**, Claude
 Desktop (connector HTTP) ou com o runner Python em `api_runner/` (API
@@ -20,7 +22,8 @@ Preferences > Other > **AI agent (MCP server)...**
 
 ## 2. Conectar o cliente de IA (uma vez)
 
-Copie o comando pronto na janela do Vgram, ou:
+Rode **nesta pasta** (o registro vale só para a pasta atual; use `--scope user`
+para valer em todas). Copie o comando pronto na janela do Vgram, ou:
 
 ```powershell
 claude mcp add --transport http vgram http://127.0.0.1:8765/mcp --header "Authorization: Bearer SEU_TOKEN"
@@ -38,7 +41,8 @@ grave o token em `.vgram_token` (arquivo ignorado pelo git) e use `run_daily.ps1
 
 ## 3. Usar
 
-Abra um terminal nesta pasta e rode `claude` (ou `codex`). Comandos:
+Abra um terminal nesta pasta e rode `claude`. Comandos (só no Claude Code; no Codex,
+peça para ler `CLAUDE.md` e seguir o arquivo em `.claude/commands/`):
 
 | Comando | O que faz |
 |---|---|
