@@ -133,13 +133,12 @@ Nunca cite o canal de origem. No máximo 2 emojis por post.
 
 Clique em **Save configuration**. Sem isso, nada do que você marcou é gravado.
 
-> **Dois cuidados com esta janela**
+> **Cuidado:** desmarcar uma origem e salvar apaga o ponto de leitura dela. Se você
+> marcá-la outra vez, ela volta a ser tratada como origem nova.
 >
-> - **Não salve com uma janela aberta desde antes da mineração.** Ela guarda os pontos
->   de leitura de quando foi aberta e pode voltá-los para trás, causando posts
->   repetidos. Feche, abra de novo e só então altere e salve.
-> - **Desmarcar uma origem e salvar apaga o ponto de leitura dela.** Se você marcá-la
->   outra vez, ela volta a ser tratada como origem nova.
+> Em versões do Vgram compiladas antes de 13/12/2026, salvar com uma janela aberta desde
+> antes da mineração também podia voltar os pontos de leitura. Nelas, feche e reabra a
+> janela antes de salvar.
 
 ## 6. Passo 3: conectar a IA
 
@@ -467,7 +466,7 @@ As execuções diárias também gravam em `tools\vgram-agent\logs\`.
 | "Chat ... is not known to this account" | A conta ativa não participa do chat, ou é a conta errada. |
 | O agente diz que falta configurar | Faltou **Save configuration**, ou você configurou outra conta. |
 | Post no tópico errado | Corrija `memory/profile.md` ou use `/learn`. |
-| Posts repetidos | Veja os cuidados da seção 5. Confira também se `seen.md` está sendo preenchido. |
+| Posts repetidos | Veja o cuidado da seção 5. Confira também se `seen.md` está sendo preenchido. |
 | `FLOOD_WAIT` | O Telegram pediu pausa. Pare e tente mais tarde, com menos posts. |
 | A tarefa diária não rodou | Veja o arquivo mais recente em `logs\`. Confira se o Vgram estava aberto. |
 

@@ -627,6 +627,10 @@ void AgentWindow::save() {
 	settings.setMcpEnabled(_enabled->isChecked());
 	VgramMcp::Server::Instance().applySettings();
 
+	// The agent moves the cursors (mark_mined) while this window is open,
+	// so take them from the disk, not from the copy loaded on opening.
+	auto stored = Load(_userId);
+
 	auto config = Config();
 	config.language = _language->text().trimmed().isEmpty()
 		? u"pt-BR"_q
@@ -665,7 +669,7 @@ void AgentWindow::save() {
 				continue;
 			}
 			auto entry = SourceEntry{ .chatId = chat.id, .title = chat.title };
-			if (const auto old = _config.source(chat.id)) {
+			if (const auto old = stored.source(chat.id)) {
 				entry.lastMinedId = old->lastMinedId;
 				entry.lastRunAt = old->lastRunAt;
 			}
